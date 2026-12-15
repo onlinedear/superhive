@@ -84,6 +84,23 @@ export type ChatMessage = {
     /** 提醒发出时收件箱的 UIDVALIDITY（网页看全文、改标记时用） */
     validity?: string;
   };
+  /** 经 RA2A connector 进出房间的消息标记（跨域任务投递） */
+  ra2a?: {
+    peer: string;
+    direction: "in" | "out";
+    alias?: string;
+    traceId?: string;
+    state?:
+      | "sent"
+      | "accepted"
+      | "dispatched"
+      | "processing"
+      | "result"
+      | "failed"
+      | "cancelled"
+      | "timed_out";
+    errorCode?: string;
+  };
 };
 
 export type Attachment = {

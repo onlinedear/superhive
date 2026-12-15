@@ -22,6 +22,7 @@ import { MemberHiveToolsBadge } from "./member-hive-tools";
 import { MemberContextBadge } from "./member-context";
 import { memberModel, useRuntimeModels, type RuntimeModelLists } from "./agent-models";
 import { MemberSandboxBadge } from "./member-sandbox";
+import { Ra2aMemberBadge } from "./ra2a-member";
 import { GuestAccessBadge } from "./invite-dialog";
 import { agentProviderLabel } from "./agent-setup";
 import type { Participant, WhiteboardEntry } from "@superhive/protocol";
@@ -411,6 +412,7 @@ export function SidePanel({
                                 />
                                 <MemberHiveToolsBadge participant={participant} />
                                 <MemberSandboxBadge participant={participant} />
+                                <Ra2aMemberBadge participant={participant} />
                               </span>
                               {participant.type === "agent" &&
                                 agentSettingsButton(participant.username)}

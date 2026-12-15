@@ -79,7 +79,8 @@ export type ModelProvider =
   | "codebuddy"
   | "kiro"
   | "picli"
-  | "bee";
+  | "bee"
+  | "ra2a";
 
 export type ModelEntry = {
   /** 传给运行时的模型名（--model、turn/start 的 model、ACP 的 configOption 值） */
@@ -1198,6 +1199,7 @@ const PROVIDERS: readonly ModelProvider[] = [
   "kiro",
   "picli",
   "bee",
+  "ra2a",
 ];
 
 export async function modelsCommand(argv: string[]): Promise<void> {

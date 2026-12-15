@@ -89,6 +89,7 @@ import {
   mailPlainText,
 } from "./mail-notice";
 import { Pressable } from "./pressable";
+import { Ra2aFailureCard, Ra2aFinalMeta } from "./ra2a-message";
 import type { SeenTarget } from "./attention-alerts";
 import { useSeenOnScreen } from "./seen-on-screen";
 
@@ -580,9 +581,15 @@ export function MessageList({
           <UnknownMessageNote messageId={message.id} />
         ) : message.kind === "notice" ? (
           // 服务端的房间提示（例如自动设了主 Agent）：一行居中的系统提示，不当成谁的发言
-          <div className="room-notice" role="note" data-message-id={message.id}>
-            <Icon name="users" size={13} />
+          // RA2A interim 也是 notice，但带 ra2a 字段，右侧给任务短码（转交确认条）
+          <div
+            className={`room-notice${message.ra2a ? " ra2a-interim" : ""}`}
+            role="note"
+            data-message-id={message.id}
+          >
+            <Icon name={message.ra2a ? "send" : "users"} size={13} />
             <span>{message.content}</span>
+            {message.ra2a?.alias ? <span className="ra2a-interim-alias">{`ra-${message.ra2a.alias.replace(/^a-/, "").slice(0, 4)}`}</span> : null}
             <MessageTime at={message.createdAt} options={timeOptions} />
           </div>
         ) : (
@@ -1348,7 +1355,11 @@ function MessageItem({
                   }}
                 />
               )}
-              {message.kind === "mail" && !quoteState && bodyContent ? (
+              {message.ra2a &&
+              (message.ra2a.state === "failed" || message.ra2a.state === "timed_out") ? (
+                // RA2A 失败：按 errorCode 分三类卡片（transient / uncertain / unsafe），不渲染正文
+                <Ra2aFailureCard ra2a={message.ra2a} />
+              ) : message.kind === "mail" && !quoteState && bodyContent ? (
                 // 新邮件提醒里的发件人、主题、摘要来自外部：画成邮件卡片（拼不出卡片的旧提醒原样显示），
                 // 都不当 Markdown 渲染，图片不加载（防跟踪像素）、链接不可点（防钓鱼）
                 mailNotice ? (
@@ -1389,6 +1400,9 @@ function MessageItem({
                   </CollapsibleMessage>
                 )
               )}
+              {message.ra2a?.state === "result" && !quoteState ? (
+                <Ra2aFinalMeta ra2a={message.ra2a} />
+              ) : null}
             </div>
           )
         )}

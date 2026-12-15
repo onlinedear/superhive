@@ -36,7 +36,7 @@ export const storedMailRemoteImagesKey = "superhive.mail-remote-images";
 export type MessageNotificationMode = "off" | "mentions" | "all";
 export type SendShortcut = "modifier-enter" | "enter";
 export type SettingsTab =
-  "chat" | "notifications" | "appearance" | "computer" | "devices" | "runtimes" | "plugins";
+  "chat" | "notifications" | "appearance" | "computer" | "devices" | "runtimes" | "plugins" | "connector";
 export type TimeFormat = "system" | "24h" | "12h";
 export type ThemePreference = "system" | "dark" | "light";
 export type InterfaceDensity = "comfortable" | "compact";
@@ -74,6 +74,7 @@ export const settingsTabs: Array<{ id: SettingsTab; label: string; description: 
     { id: "devices", label: t("设备"), description: t("扫码或密码、已登录的设备") },
     { id: "runtimes", label: t("Agent 运行时"), description: t("CLI 升级与配置") },
     { id: "plugins", label: t("插件"), description: t("面板、/ 命令与 MCP 工具") },
+    { id: "connector", label: t("连接器"), description: t("跨域任务投递（RA2A）") },
   ]);
 
 /**

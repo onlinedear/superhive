@@ -1,0 +1,328 @@
+#!/usr/bin/env node
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, readFileSync } from "node:fs";
+import http from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  DEFAULT_INGRESS_MOUNT,
+  authenticatePeer,
+  createEngine,
+  handleOperation,
+  normalizeConfig,
+  Store,
+  EXT_TO_WIRE,
+  type Engine,
+  type InboundMessage,
+  type Ra2aConfig,
+  type Ra2aState,
+} from "@ra2a/core";
+import { DeliveryLoop, type HandlerHooks } from "@ra2a/adapter-sdk";
+import { RoomClient, type RoomClientHandlers } from "./room-client.js";
+
+/**
+ * RA2A connector 独立进程：一个 peer 一个进程（systemd ra2a-connector@.service 的 --peer %i）。
+ *
+ * 出站：房间成员 @peer → engine.send → DeliveryLoop 发出 → 对端结果回写到本进程 ingress
+ *       → resultArrivedCallback → RoomClient.sendMessage(final, ra2a.state=result)。
+ * 入站：对端主动 POST 消息到本进程 ingress → ingest → DeliveryLoop.dispatchPass → adapter.dispatch
+ *       → RoomClient.sendMessage(带 [外部 peer] 前缀 + ra2a.direction=in)。
+ */
+
+type Ra2aConnectorOptions = {
+  serverUrl: string;
+  token: string;
+  roomId: string;
+  peer: string;
+  url: string;
+  peerToken: string;
+  ra2aPort: number;
+  timeoutSec: number;
+};
+
+function parseArgs(argv: string[]): Ra2aConnectorOptions {
+  const get = (name: string): string | undefined => {
+    const index = argv.indexOf(`--${name}`);
+    if (index === -1) return undefined;
+    return argv[index + 1];
+  };
+  const serverUrl = get("server");
+  const token = get("token");
+  const roomId = get("room");
+  const peer = get("peer") ?? get("name");
+  const url = get("url");
+  const tokenFile = get("peer-token-file") ?? get("token-file");
+  const ra2aPortRaw = get("ra2a-port");
+  const timeoutRaw = get("timeout");
+  if (!serverUrl || !token || !roomId || !peer || !url) {
+    throw new Error(
+      "缺少参数：--server --token --room --peer --url 都是必填（--peer-token-file 或 --token-file 二选一）",
+    );
+  }
+  const peerToken = tokenFile ? readFileSync(tokenFile, "utf8").trim() : undefined;
+  if (!peerToken) throw new Error(`RA2A 对端 token 文件为空：${tokenFile}`);
+  return {
+    serverUrl,
+    token,
+    roomId,
+    peer,
+    url,
+    peerToken,
+    ra2aPort: ra2aPortRaw ? Number.parseInt(ra2aPortRaw, 10) || 0 : 0,
+    timeoutSec: timeoutRaw ? Number.parseInt(timeoutRaw, 10) || 600 : 600,
+  };
+}
+
+function shortAlias(alias: string): string {
+  return `ra-${alias.replace(/^a-/, "").slice(0, 4)}`;
+}
+
+/** 从 @peer 的正文里去掉 @peer 前缀，得到要转交的正文 */
+function extractText(content: string, peer: string): string {
+  const text = content.replace(new RegExp(`@${peer}\\b`, "g"), "").trim();
+  return text || content.trim();
+}
+
+function extractTextFromPayload(payload: unknown): string {
+  if (typeof payload === "string") return payload;
+  if (payload && typeof payload === "object" && typeof (payload as { text?: unknown }).text === "string") {
+    return (payload as { text: string }).text;
+  }
+  return JSON.stringify(payload ?? "");
+}
+
+export async function ra2aConnectorMain(argv: string[]): Promise<void> {
+  const opts = parseArgs(argv);
+  const stateDir = mkdtempSync(path.join(tmpdir(), "ra2a-connector-"));
+  const storePath = path.join(stateDir, "ra2a.sqlite");
+
+  // ---- RA2A peer：Engine + Store + DeliveryLoop + ingress ----
+  const cfg: Ra2aConfig = normalizeConfig(
+    {
+      selfPeerId: `hive-${opts.peer}`,
+      peers: { [opts.peer]: { url: opts.url, token: opts.peerToken } },
+      storePath,
+      ingressUrl: `http://127.0.0.1:${opts.ra2aPort}/ra2a/v1`,
+      ingressMode: "D",
+    },
+    stateDir,
+  );
+  const store = new Store(cfg.storePath, { dedupTtlSec: cfg.dedupTtlSec });
+  const engine = createEngine({ cfg, store, log: () => {} });
+
+  const pending = new Map<string, { resolve: (ok: boolean) => void; timer: NodeJS.Timeout }>();
+  engine.setResultArrivedCallback((alias) => {
+    const waiter = pending.get(alias);
+    if (waiter) {
+      pending.delete(alias);
+      clearTimeout(waiter.timer);
+      waiter.resolve(true);
+    }
+  });
+
+  let client: RoomClient;
+
+  const handlers: RoomClientHandlers = {
+    onSnapshot: () => {},
+    onMention: (message) => {
+      void (async () => {
+        const text = extractText(message.content, opts.peer);
+        const contextId = `${message.roomId}-${message.id}`;
+        const timeoutMin = Math.max(1, Math.round(opts.timeoutSec / 60));
+        try {
+          const sent = engine.send({
+            peerId: opts.peer,
+            method: "message/send",
+            payload: { text },
+            contextId,
+          });
+          // interim：转交确认
+          await client.sendMessage({
+            content: `已转交给 ${opts.peer}（任务 ${shortAlias(sent.alias)}，最多等 ${timeoutMin} 分钟）`,
+            clientMessageId: randomUUID(),
+            parentMessageId: message.id,
+            ra2a: { peer: opts.peer, direction: "out", alias: sent.alias, state: "sent" },
+          });
+          // 等结果（对端回写到本进程 ingress）
+          const ok = await new Promise<boolean>((resolve) => {
+            const timer = setTimeout(() => {
+              pending.delete(sent.alias);
+              resolve(false);
+            }, opts.timeoutSec * 1000);
+            pending.set(sent.alias, { resolve, timer });
+          });
+          const result = engine.getResult(sent.alias);
+          const body = typeof result?.body === "string" ? result.body : JSON.stringify(result?.body ?? "");
+          if (!ok) {
+            await client.sendMessage({
+              content: `${opts.peer} 已经接过任务，但没有给出结果`,
+              clientMessageId: randomUUID(),
+              parentMessageId: message.id,
+              ra2a: { peer: opts.peer, direction: "out", alias: sent.alias, state: "timed_out" },
+            });
+            return;
+          }
+          await client.sendMessage({
+            content: body,
+            clientMessageId: randomUUID(),
+            parentMessageId: message.id,
+            ra2a: { peer: opts.peer, direction: "out", alias: sent.alias, state: "result" },
+          });
+        } catch (error) {
+          console.error(`[ra2a-connector] 出站失败:`, error);
+        }
+      })();
+    },
+    onError: (error) => console.error(`[ra2a-connector] room 错误:`, error.message),
+  };
+
+  // ---- ingress（结果回写 + 入站消息）----
+  const adapter = {
+    id: `ra2a-${opts.peer}`,
+    capabilities: () => ({
+      wakeSupport: "native" as const,
+      streaming: false,
+      httpIngress: true,
+      backgroundWorker: true,
+      tools: false,
+      runtime: "ra2a-connector-1.0",
+    }),
+    async start() {
+      /* ingress 在下方创建 */
+    },
+    // 入站：对端主动发消息 → 发到房间，带来源前缀 + ra2a.direction=in
+    async dispatch(msg: InboundMessage, hooks: HandlerHooks) {
+      hooks.onDispatched(msg.envelope.msgId, `inbound-${Date.now()}`);
+      const text = extractTextFromPayload(msg.payload);
+      const alias = msg.envelope.replyTo;
+      void client
+        .sendMessage({
+          content: `[外部 ${opts.peer}] ${text}`,
+          clientMessageId: randomUUID(),
+          ra2a: { peer: opts.peer, direction: "in", ...(alias ? { alias } : {}), state: "result" },
+        })
+        .catch((error) => console.error("[ra2a-connector] 入站发房间失败:", error.message));
+      // 对端在等结果的话，回一个「已收到」的结果，避免它一直等
+      if (alias) {
+        store.enqueueResult({
+          alias,
+          peerId: msg.peerId,
+          msgId: msg.envelope.msgId,
+          outcome: "success",
+          body: "已收到并转进房间",
+        });
+      }
+      return { started: true };
+    },
+    describeState(state: Ra2aState) {
+      return { wire: EXT_TO_WIRE[state] ?? "working", extension: state };
+    },
+    async stop() {
+      /* loop 由下方管理 */
+    },
+  };
+
+  const loop = new DeliveryLoop(engine, adapter, { log: () => {} });
+  const httpServer = http.createServer(async (req, res) => {
+    const respond = (status: number, obj: unknown) => {
+      if (res.writableEnded) return;
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(obj));
+    };
+    try {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      let route = url.pathname;
+      if (route === DEFAULT_INGRESS_MOUNT) route = "/";
+      else if (route.startsWith(DEFAULT_INGRESS_MOUNT + "/")) route = route.slice(DEFAULT_INGRESS_MOUNT.length);
+      let body: Record<string, unknown> = {};
+      if (req.method === "POST" || req.method === "PUT") {
+        const chunks: Buffer[] = [];
+        for await (const c of req) chunks.push(c as Buffer);
+        const txt = Buffer.concat(chunks).toString("utf8");
+        if (txt) {
+          try {
+            body = JSON.parse(txt) as Record<string, unknown>;
+          } catch {
+            body = { _raw: txt };
+          }
+        }
+      }
+      // 只读状态接口（nginx 反代 /ra2a-connector/status → 这里）：匿名 GET，返回连接器 + peer 状态
+      if (route === "/status" && req.method === "GET") {
+        respond(200, {
+          connector: { state: "running", version: "0.1.0", uptimeSec: Math.floor(process.uptime()) },
+          peers: [
+            {
+              id: opts.peer,
+              name: opts.peer,
+              state: "online",
+              direction: "duplex",
+              queue: 0,
+              p95Ms: 0,
+              drops: 0,
+              lastError: null,
+            },
+          ],
+          limits: { queueMax: 1000, ratePerMin: 20, timeoutSec: opts.timeoutSec },
+        });
+        return;
+      }
+      const auth = authenticatePeer(req.headers, cfg.peers);
+      if (!("peerId" in auth)) {
+        respond(401, { code: "invalid_peer_token" });
+        return;
+      }
+      const result = await handleOperation({
+        engine,
+        method: req.method ?? "GET",
+        peerId: auth.peerId,
+        path: route,
+        query: url.searchParams,
+        body,
+        log: () => {},
+      });
+      if (!result) {
+        respond(404, { code: "not_found" });
+        return;
+      }
+      respond(result.status, result.body);
+    } catch (e) {
+      respond(500, { code: "internal", message: e instanceof Error ? e.message : String(e) });
+    }
+  });
+
+  // ---- 启动：先起 RA2A 侧，再进房间 ----
+  await new Promise<void>((resolve) => httpServer.listen(opts.ra2aPort, "127.0.0.1", resolve));
+  loop.start();
+  console.log(`[ra2a-connector] RA2A ingress 127.0.0.1:${opts.ra2aPort}，peer=${opts.peer}`);
+
+  client = new RoomClient(
+    {
+      serverUrl: opts.serverUrl,
+      roomId: opts.roomId,
+      username: opts.peer,
+      token: opts.token,
+      provider: "ra2a",
+    },
+    handlers,
+  );
+  client.start();
+  console.log(`[ra2a-connector] 加入房间 #${opts.roomId}（peer ${opts.peer}）`);
+
+  const shutdown = async () => {
+    loop.stop();
+    client.stop?.();
+    await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    process.exit(0);
+  };
+  process.on("SIGINT", () => void shutdown());
+  process.on("SIGTERM", () => void shutdown());
+}
+
+// bin 入口：直接运行（node dist/ra2a-connector.js）
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+  ra2aConnectorMain(process.argv.slice(2)).catch((error: unknown) => {
+    console.error(`[ra2a-connector] ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  });
+}

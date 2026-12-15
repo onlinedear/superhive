@@ -1,0 +1,101 @@
+/* ---------- RA2A：跨域任务投递的消息形态 ---------- */
+
+/* interim：转交确认条（复用 room-notice 的居中，加任务短码胶囊） */
+.room-notice.ra2a-interim {
+  align-items: center;
+}
+
+.ra2a-interim-alias {
+  flex: none;
+  padding: 1px 7px;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.28));
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* final：结果消息底部的 meta 行 */
+.ra2a-final-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.ra2a-final-meta-badge {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.28));
+  border-radius: 999px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.ra2a-final-meta-trace {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 失败卡片：三类（transient 可重试 / uncertain 需确认 / unsafe 不可继续） */
+.ra2a-failure {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.28));
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised, rgba(128, 128, 128, 0.06));
+}
+
+.ra2a-failure-transient {
+  border-left: 3px solid #d9a514;
+}
+
+.ra2a-failure-uncertain {
+  border-left: 3px solid #d9a514;
+}
+
+.ra2a-failure-unsafe {
+  border-left: 3px solid #d43c3c;
+}
+
+.ra2a-failure-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+
+.ra2a-failure-head > svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.ra2a-failure-unsafe .ra2a-failure-head > svg {
+  color: #d43c3c;
+}
+
+.ra2a-failure-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.ra2a-failure-code {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--surface-raised, rgba(128, 128, 128, 0.12));
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.ra2a-failure-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

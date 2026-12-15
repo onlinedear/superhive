@@ -367,6 +367,12 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: ^1.29.0
         version: 1.29.0(zod@3.25.76)
+      '@ra2a/adapter-sdk':
+        specifier: 0.1.0
+        version: 0.1.0
+      '@ra2a/core':
+        specifier: 0.1.0
+        version: 0.1.0
       '@wechatbot/wechatbot':
         specifier: 2.2.0
         version: 2.2.0
@@ -1796,6 +1802,14 @@ packages:
 
   '@protobufjs/utf8@1.1.2':
     resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
+
+  '@ra2a/adapter-sdk@0.1.0':
+    resolution: {integrity: sha512-NXOTKTLcYwBkheI/2+83EEwh/nWmwMnSe0TFRjpQql7joNAa0WXoEDQ56FQ6jlkoi4dWmUJXZjMmh3rK+kk5tQ==}
+    engines: {node: '>=24'}
+
+  '@ra2a/core@0.1.0':
+    resolution: {integrity: sha512-2yU0/IvhjtKHJgsJqzrEjYdCMqTXDzF5cZhaGflPh8dlc9uUsoLLV6c8hrUA3jelQhIKuUgswTZVztVZV2ewFQ==}
+    engines: {node: '>=24'}
 
   '@rolldown/binding-android-arm-eabi@1.2.15':
     resolution: {integrity: sha512-aLcgK9gIJ3YRvrrtfSBbRa27F5WrpiTaPulnFpsHPxpUHgFlSgnU4854MHwoRGEBhfRJDWCS2WQ7lIjskE9Olw==}
@@ -8239,6 +8253,12 @@ snapshots:
   '@protobufjs/pool@1.1.0': {}
 
   '@protobufjs/utf8@1.1.2': {}
+
+  '@ra2a/adapter-sdk@0.1.0':
+    dependencies:
+      '@ra2a/core': 0.1.0
+
+  '@ra2a/core@0.1.0': {}
 
   '@rolldown/binding-android-arm-eabi@1.2.15':
     optional: true

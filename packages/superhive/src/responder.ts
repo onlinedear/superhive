@@ -25,6 +25,7 @@ export type AgentProvider =
   | "kiro"
   | "picli"
   | "bee"
+  | "ra2a"
   | "echo";
 export type AgentAccessMode = "read-only" | "workspace" | "full";
 

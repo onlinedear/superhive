@@ -1,0 +1,95 @@
+/* ---------- 设置 → 连接器 → RA2A（只读状态面板） ---------- */
+
+.ra2a-settings-note {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.ra2a-settings-empty {
+  padding: 18px 16px;
+  border: 1px dashed var(--border, rgba(128, 128, 128, 0.28));
+  border-radius: var(--radius-lg);
+}
+
+.ra2a-settings-empty > p:first-child {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.ra2a-settings-empty-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.ra2a-connector-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.ra2a-connector-state,
+.ra2a-peer-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--text-xs);
+}
+
+.ra2a-state-running,
+.ra2a-state-online {
+  color: #2f9e44;
+  background: rgba(47, 158, 68, 0.12);
+}
+
+.ra2a-state-degraded,
+.ra2a-state-offline {
+  color: #d9a514;
+  background: rgba(217, 165, 20, 0.12);
+}
+
+.ra2a-state-stopped,
+.ra2a-state-disabled {
+  color: var(--text-tertiary);
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.ra2a-state-error {
+  color: #d43c3c;
+  background: rgba(212, 60, 60, 0.12);
+}
+
+.ra2a-connector-version {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+.ra2a-peers-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.ra2a-peers-table th,
+.ra2a-peers-table td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border, rgba(128, 128, 128, 0.16));
+}
+
+.ra2a-peers-table th {
+  color: var(--text-tertiary);
+  font-weight: 500;
+  font-size: var(--text-xs);
+}
+
+.ra2a-peers-table td:last-child {
+  color: var(--text-secondary);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

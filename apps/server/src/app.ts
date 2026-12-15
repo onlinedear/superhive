@@ -12153,6 +12153,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
             ...(event.replyToMessageId ? { replyToMessageId: event.replyToMessageId } : {}),
             ...(event.parentMessageId ? { parentMessageId: event.parentMessageId } : {}),
             ...(event.quotedMessageId ? { quotedMessageId: event.quotedMessageId } : {}),
+            ...(event.ra2a ? { ra2a: event.ra2a } : {}),
             ...(claimed
               ? {
                   attachments: claimed,

@@ -397,6 +397,41 @@ export const messageQuoteSchema = z.object({
   senderName: z.string().max(64),
 });
 
+/**
+ * RA2A 跨域任务投递的消息标记：消息经 RA2A connector 进出房间时带上。
+ * 有没有 ra2a 字段本身就表达了「来自/发往 RA2A」，不单独存一个 source 键。
+ * 服务端只认这些键（strict），peer/direction 严格枚举，未知键一律拒绝。
+ */
+export const ra2aDirectionSchema = z.enum(["in", "out"]);
+
+export const ra2aStateSchema = z.enum([
+  "sent",
+  "accepted",
+  "dispatched",
+  "processing",
+  "result",
+  "failed",
+  "cancelled",
+  "timed_out",
+]);
+
+export const ra2aMessageMetaSchema = z
+  .object({
+    /** 对端 peer 名（如 chloe、odin） */
+    peer: z.string().trim().min(1).max(64),
+    /** in=对端发进房间，out=房间发往对端 */
+    direction: ra2aDirectionSchema,
+    /** 任务短码（结果句柄） */
+    alias: z.string().trim().min(1).max(64).optional(),
+    /** 追踪 ID */
+    traceId: z.string().trim().min(1).max(128).optional(),
+    /** 任务状态 */
+    state: ra2aStateSchema.optional(),
+    /** 错误码（401/409/410/404…） */
+    errorCode: z.string().trim().min(1).max(64).optional(),
+  })
+  .strict();
+
 export const chatMessageSchema = z.object({
   id: z.string().uuid(),
   roomId: z.string().min(1).max(64),
@@ -457,6 +492,8 @@ export const chatMessageSchema = z.object({
    * content、text 照旧是完整的提醒原文，给 Agent、旧客户端和 IM 读；撤回后清空
    */
   mail: mailNoticeSchema.optional(),
+  /** 经 RA2A connector 进出房间的消息标记（跨域任务投递） */
+  ra2a: ra2aMessageMetaSchema.optional(),
 });
 
 export const participantJoinEventSchema = z.object({
@@ -570,6 +607,8 @@ export const messageSendEventSchema = z.object({
   quotedMessageId: z.string().uuid().optional(),
   /** 发送并引导：@ 到的 Agent 正在执行任务时，把这条用来引导当前任务而不是排队（只对人发的消息有效） */
   steer: z.boolean().optional(),
+  /** 经 RA2A connector 发出的消息标记（connector 用它把任务状态带回房间） */
+  ra2a: ra2aMessageMetaSchema.optional(),
 });
 
 export const heartbeatEventSchema = z.object({ type: z.literal("presence.heartbeat") });

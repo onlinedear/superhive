@@ -985,6 +985,7 @@ const SUPPORTED_PROVIDERS = new Set([
   "kiro",
   "picli",
   "bee",
+  "ra2a",
   "echo",
 ]);
 

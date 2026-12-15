@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -48,6 +49,7 @@ import { createQwenResponder } from "./qwen-client.js";
 import { createCodebuddyResponder } from "./codebuddy-client.js";
 import { createKiroResponder } from "./kiro-client.js";
 import { createPiCliResponder } from "./pi-cli-client.js";
+import { Ra2aResponder } from "./ra2a-responder.js";
 import { agentCliVersionGap } from "./cli-min-versions.js";
 import { CliVersionGate, cliTooOldMessage, isGatedCli } from "./cli-version-gate.js";
 import { createOpenCodeResponder } from "./opencode-client.js";
@@ -266,6 +268,10 @@ export async function run(defaultProvider: "codex" | "echo"): Promise<void> {
       codebuddy: { type: "string", default: "codebuddy" },
       kiro: { type: "string", default: "kiro-cli" },
       picli: { type: "string", default: "pi" },
+      peer: { type: "string" },
+      url: { type: "string" },
+      "token-file": { type: "string" },
+      "ra2a-port": { type: "string" },
       model: { type: "string" },
       "agent-settings": { type: "string" },
       "renamed-from": { type: "string", multiple: true },
@@ -377,6 +383,7 @@ export async function run(defaultProvider: "codex" | "echo"): Promise<void> {
     kiro: "通用协作 Agent",
     picli: "通用协作 Agent",
     bee: "通用协作 Agent",
+    ra2a: "RA2A 跨域对端",
     echo: "Echo 测试 Agent",
   };
   const persona = parsed.values.persona ?? defaultPersonas[provider];
@@ -400,6 +407,8 @@ export async function run(defaultProvider: "codex" | "echo"): Promise<void> {
     picli: parsed.values.picli,
     // 内置的 Bee，在本进程里跑，没有命令
     bee: "",
+    // 内置的 RA2A 连接器，同样在本进程里跑，没有命令
+    ra2a: "",
     echo: "echo",
   };
   const providerLabels: Record<AgentProvider, string> = {
@@ -421,6 +430,7 @@ export async function run(defaultProvider: "codex" | "echo"): Promise<void> {
     kiro: "Kiro",
     picli: "pi",
     bee: "Bee",
+    ra2a: "RA2A",
     echo: "Echo",
   };
   const command = commands[provider];
@@ -636,6 +646,30 @@ export async function run(defaultProvider: "codex" | "echo"): Promise<void> {
           ...(parsed.values.model ? { model: parsed.values.model } : {}),
           log: (line) => console.log(line),
         });
+      case "ra2a": {
+        const url = parsed.values.url;
+        const tokenFile = parsed.values["token-file"];
+        if (!url || !tokenFile) {
+          throw new Error("RA2A 需要 --url 和 --token-file（请用接入对话框的「复制命令」）。");
+        }
+        if (!existsSync(tokenFile)) {
+          throw new Error(`RA2A token 文件不存在：${tokenFile}`);
+        }
+        const token = readFileSync(tokenFile, "utf8").trim();
+        if (!token) {
+          throw new Error(`RA2A token 文件为空：${tokenFile}`);
+        }
+        const ingressPort = parsed.values["ra2a-port"]
+          ? Number.parseInt(parsed.values["ra2a-port"], 10)
+          : 0;
+        return new Ra2aResponder({
+          name: username!,
+          url,
+          token,
+          timeoutSec: 600,
+          ...(Number.isInteger(ingressPort) && ingressPort > 0 ? { ingressPort } : {}),
+        });
+      }
       case "codex":
         return new CodexResponder({
           command,

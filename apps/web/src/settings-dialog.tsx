@@ -48,6 +48,7 @@ import { RemoteMentionsSettingsGroup } from "./remote-mentions";
 import { AgentTunnelsGroup } from "./agent-tunnels-settings";
 import { PluginsSettingsPanel } from "./plugins";
 import { AgentRuntimesPanel } from "./agent-runtimes-panel";
+import { Ra2aSettingsPanel } from "./ra2a-settings";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import { useFingerTyping } from "./touch-input";
 import type { LocalAgentsState } from "./local-agents";
@@ -619,6 +620,7 @@ export function SettingsDialog({
                 <OwnerDevicesPanel local={local} showPublicUrl />
               </section>
             )}
+            {settingsTab === "connector" && <Ra2aSettingsPanel />}
             {settingsTab === "runtimes" && local.enabled && (
               <AgentRuntimesPanel
                 local={local}

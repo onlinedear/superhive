@@ -357,8 +357,10 @@ export class RoomClient {
   sendMessage(input: {
     content: string;
     clientMessageId: string;
-    parentMessageId: string;
+    parentMessageId?: string;
     attachmentIds?: string[];
+    /** 经 RA2A connector 发的消息标记（interim/final 带来源与状态） */
+    ra2a?: ChatMessage["ra2a"];
   }): Promise<ChatMessage> {
     if (this.socket?.readyState !== WebSocket.OPEN) {
       return Promise.reject(new Error("聊天室连接已断开，稍后将自动重试。"));

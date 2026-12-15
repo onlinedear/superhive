@@ -35,6 +35,7 @@ import {
   todoHandoffSchema,
   mailNoticeSchema,
   messageQuoteSchema,
+  ra2aMessageMetaSchema,
 } from "@superhive/protocol";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -453,6 +454,8 @@ export type CreateMessageInput = {
   todoHandoff?: NonNullable<ChatMessage["todoHandoff"]>;
   /** kind=mail 的结构化内容（网页画邮件卡片） */
   mail?: NonNullable<ChatMessage["mail"]>;
+  /** 经 RA2A connector 进出房间的消息标记（跨域任务投递） */
+  ra2a?: NonNullable<ChatMessage["ra2a"]>;
   /** 引用回复的原消息；不在同一房间或已撤回时当作没引用 */
   quotedMessageId?: string;
   /** 与写消息在同一事务里执行（把附件绑定到这条消息）；抛错则整条消息不写入 */
@@ -546,6 +549,7 @@ function parseMessageMeta(
   | "quote"
   | "mail"
   | "withdrawn"
+  | "ra2a"
 > {
   if (!raw) return {};
   try {
@@ -560,6 +564,7 @@ function parseMessageMeta(
       quote?: unknown;
       mail?: unknown;
       withdrawn?: unknown;
+      ra2a?: unknown;
     };
     const text = serverTextSchema.safeParse(value.text);
     const todoHandoff = todoHandoffSchema.safeParse(value.todoHandoff);
@@ -570,6 +575,7 @@ function parseMessageMeta(
     const approval = approvalRefSchema.safeParse(value.approval);
     const withdrawn = questionWithdrawalSchema.safeParse(value.withdrawn);
     const via = messageViaSchema.safeParse(value.via);
+    const ra2a = ra2aMessageMetaSchema.safeParse(value.ra2a);
     const attachments = attachmentSchema.array().min(1).safeParse(value.attachments);
     return {
       ...(question.success ? { question: question.data } : {}),
@@ -577,6 +583,7 @@ function parseMessageMeta(
       ...(approval.success ? { approval: approval.data } : {}),
       ...(withdrawn.success ? { withdrawn: withdrawn.data } : {}),
       ...(via.success ? { via: via.data } : {}),
+      ...(ra2a.success ? { ra2a: ra2a.data } : {}),
       ...(attachments.success ? { attachments: attachments.data } : {}),
       ...(text.success ? { text: text.data } : {}),
       ...(todoHandoff.success ? { todoHandoff: todoHandoff.data } : {}),
@@ -2348,6 +2355,7 @@ export class HiveDatabase {
             input.text ||
             input.todoHandoff ||
             input.mail ||
+            input.ra2a ||
             quote
             ? JSON.stringify({
                 ...(quote ? { quote } : {}),
@@ -2358,6 +2366,7 @@ export class HiveDatabase {
                 ...(input.approval ? { approval: input.approval } : {}),
                 ...(input.answer ? { answer: input.answer } : {}),
                 ...(input.via ? { via: input.via } : {}),
+                ...(input.ra2a ? { ra2a: input.ra2a } : {}),
                 ...(attachments ? { attachments } : {}),
               })
             : null,
