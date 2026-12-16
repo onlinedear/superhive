@@ -91,6 +91,37 @@ xlsx 兜底（离线环境常见）：
 
 本次实测 traceId = tr-2ff46c31-2134-4e66-8b39-a2ddc6dd20e2，三处一致；protoP95 37ms。
 
+## 4.2 切换链路：本机 stub ↔ 真 chloe
+
+连接器认的是这两个文件：
+- /etc/ra2a-connector/chloe.env 里的 PEER_URL
+- /etc/ra2a-connector/chloe.token（对端共享 token）
+
+### 切到本机 stub（不依赖外网/对端）
+
+stub 是全局包里的演示 ingress（chloe-ingress.mjs），监听 127.0.0.1:8091，没有 systemd 单元，当前是手动进程。
+
+    ss -ltn | grep 8091 || (cd /usr/lib/node_modules/superhive && nohup node chloe-ingress.mjs >/tmp/chloe-stub.log 2>&1 &)
+    sed -i 's#^PEER_URL=.*#PEER_URL=http://127.0.0.1:8091/ra2a/v1#' /etc/ra2a-connector/chloe.env
+    cp /etc/ra2a-connector/stub.token /etc/ra2a-connector/chloe.token
+    chmod 600 /etc/ra2a-connector/chloe.token
+    systemctl restart ra2a-connector@chloe
+
+验证：发 @chloe，应在几秒内收到 stub 的固定回复；/status 的 protoP95 正常。
+
+### 切到真 chloe
+
+    sed -i 's#^PEER_URL=.*#PEER_URL=https://steven.park.mcd.ai/ra2a/v1#' /etc/ra2a-connector/chloe.env
+    printf %s <共享 token> > /etc/ra2a-connector/chloe.token && chmod 600 /etc/ra2a-connector/chloe.token
+    systemctl restart ra2a-connector@chloe
+
+前提（缺一不可）：
+1. chloe 的 config.json 里有 hive-chloe 条目，token 与上面一致；
+2. chloe 那边能访问我们的 ingress（nginx 允许 POST /ra2a-connector/ra2a/v1/，否则结果回写 403）；
+3. chloe 进程在跑（systemctl is-active ra2a-chloe）。
+
+切换后不必改 Hive 侧任何配置；房间成员还是 chloe，只是它背后的实现变了。
+
 ## 5. 回滚
 
     ssh -p 10022 root@10.126.29.120 'cd /usr/lib/node_modules/superhive && rm -rf dist && mv dist.bak.<时间戳> dist && systemctl restart superhive && systemctl restart ra2a-connector@chloe'
