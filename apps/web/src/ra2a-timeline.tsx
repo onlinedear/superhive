@@ -1,0 +1,123 @@
+import { t } from "./i18n";
+import { shortAlias, type Ra2aMeta } from "./ra2a-message";
+import "./styles/ra2a.css";
+
+/**
+ * RA2A 调用详情时间线：6 步（sent 已发送 → accepted 已接收 202 → dispatched 已分发 →
+ * processing 处理中 → result 结果 → delivered 已送达房间）。
+ *
+ * v1 数据直接来自消息的 ra2a 字段（message.ra2a 里有 peer/direction/alias/traceId/state/errorCode），
+ * 所以没有逐步骤时间戳——到达的步骤亮起，没到的弱化显示「尚未」。等前端接上 connector 的
+ * /peers/{id}/tasks 只读接口后，可把 per-step 时间戳与 msgId 短码传进来补上。
+ */
+
+export type Ra2aStepKey =
+  | "sent"
+  | "accepted"
+  | "dispatched"
+  | "processing"
+  | "result"
+  | "delivered";
+
+/** state（message.ra2a.state）落在 6 步里的第几步（已到达的步数） */
+export function ra2aStepsReached(state: Ra2aMeta["state"]): number {
+  switch (state) {
+    case "sent":
+      return 1;
+    case "accepted":
+      return 2;
+    case "dispatched":
+      return 3;
+    case "processing":
+      return 4;
+    // 结果消息已经在房间里，等价于「结果 + 已送达房间」两步都到达
+    case "result":
+      return 6;
+    // 终态：没能送出手（sent 到不了对端），或已被取消
+    case "failed":
+      return 1;
+    case "cancelled":
+      return 0;
+    // 对端接过任务但没给结果：停在第 4 步「处理中」
+    case "timed_out":
+      return 4;
+    default:
+      return 0;
+  }
+}
+
+export function Ra2aTaskTimeline({
+  ra2a,
+  timestamps,
+  msgId,
+}: {
+  ra2a: Ra2aMeta;
+  /** 从 connector /peers/{id}/tasks 补来的逐步骤时间戳；v1 先不传，各步显示「尚未」 */
+  timestamps?: Partial<Record<Ra2aStepKey, string>>;
+  /** 结果消息的 msgId 短码；v1 的 message.ra2a 里没有，先不传 */
+  msgId?: string;
+}) {
+  const reached = ra2aStepsReached(ra2a.state);
+  const steps: ReadonlyArray<{ key: Ra2aStepKey; label: string }> = [
+    { key: "sent", label: t("已发送") },
+    { key: "accepted", label: t("已接收 202") },
+    { key: "dispatched", label: t("已分发") },
+    { key: "processing", label: t("处理中") },
+    { key: "result", label: t("结果") },
+    { key: "delivered", label: t("已送达房间") },
+  ];
+  return (
+    <section className="ra2a-timeline" aria-label={t("RA2A 任务时间线")}>
+      <dl className="ra2a-timeline-meta">
+        <div>
+          <dt>{t("任务短码")}</dt>
+          <dd>{ra2a.alias ? shortAlias(ra2a.alias) : "—"}</dd>
+        </div>
+        {msgId ? (
+          <div>
+            <dt>{t("消息短码")}</dt>
+            <dd>{msgId}</dd>
+          </div>
+        ) : null}
+        <div>
+          <dt>{t("方向")}</dt>
+          <dd>{ra2a.direction === "out" ? t("发往对端") : t("来自对端")}</dd>
+        </div>
+        <div>
+          <dt>{t("对端")}</dt>
+          <dd>{ra2a.peer}</dd>
+        </div>
+        {ra2a.traceId ? (
+          <div>
+            <dt>{t("追踪")}</dt>
+            <dd className="ra2a-timeline-mono">{ra2a.traceId}</dd>
+          </div>
+        ) : null}
+        {ra2a.errorCode ? (
+          <div>
+            <dt>{t("错误码")}</dt>
+            <dd className="ra2a-timeline-mono">{ra2a.errorCode}</dd>
+          </div>
+        ) : null}
+      </dl>
+      <ol className="ra2a-timeline-steps">
+        {steps.map((step, index) => {
+          const done = index < reached;
+          const timestamp = timestamps?.[step.key];
+          return (
+            <li
+              key={step.key}
+              className={done ? "ra2a-timeline-step is-done" : "ra2a-timeline-step"}
+            >
+              <span className="ra2a-timeline-dot" aria-hidden="true" />
+              <span className="ra2a-timeline-label">{step.label}</span>
+              <span className="ra2a-timeline-time">
+                {timestamp ? timestamp : done ? "" : t("尚未")}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}

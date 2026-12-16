@@ -99,3 +99,87 @@
   align-items: center;
   gap: 8px;
 }
+
+/* ---------- RA2A：调用详情里的 6 步任务时间线 ---------- */
+.ra2a-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ra2a-timeline-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.ra2a-timeline-meta > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ra2a-timeline-meta dt {
+  color: var(--text-tertiary);
+}
+
+.ra2a-timeline-meta dd {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.ra2a-timeline-mono {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.ra2a-timeline-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ra2a-timeline-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}
+
+.ra2a-timeline-step.is-done {
+  color: var(--text-primary);
+}
+
+.ra2a-timeline-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  border: 2px solid var(--border, rgba(128, 128, 128, 0.4));
+  box-sizing: border-box;
+}
+
+.ra2a-timeline-step.is-done .ra2a-timeline-dot {
+  background: var(--accent, #4a9d5f);
+  border-color: var(--accent, #4a9d5f);
+}
+
+.ra2a-timeline-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.ra2a-timeline-time {
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}

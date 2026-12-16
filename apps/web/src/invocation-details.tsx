@@ -20,6 +20,8 @@ import {
   type TimeOptions,
 } from "./message-time";
 import { TimeText } from "./time-text";
+import { Ra2aTaskTimeline } from "./ra2a-timeline";
+import type { Ra2aMeta } from "./ra2a-message";
 
 function activeElement(): Element | null {
   let element = document.activeElement;
@@ -90,12 +92,15 @@ export function InvocationDetails({
   onJump,
   onOpenTerminal,
   onViewChanges,
+  ra2a,
 }: {
   /** 在终端里接着这个 Agent 的会话（本机 Agent 才有） */
   onOpenTerminal?: () => void;
   /** 打开「代码」面板看这个 Agent 的改动（能看工作区的人才有） */
   onViewChanges?: () => void;
   invocation: Invocation;
+  /** 触发消息带的 ra2a 字段：kind=ra2a 时据此渲染任务时间线 */
+  ra2a?: Ra2aMeta | undefined;
   /** 同房间的其它调用：解释排队时排在谁后面 */
   others?: readonly Invocation[];
   /** 执行过程（房主和获准看过程的访客的页面有） */
@@ -305,7 +310,9 @@ export function InvocationDetails({
             {t("Agent 当前离线；保留的是最后收到的信息。")}
           </p>
         )}
-        {steps?.length ? (
+        {invocation.kind === "ra2a" && ra2a ? (
+          <Ra2aTaskTimeline ra2a={ra2a} />
+        ) : steps?.length ? (
           // 过程主要在对话流的卡片里看；这里收起放完整时间线，免得同一份内容摆两遍
           <Disclosure
             className="invocation-details-trace"

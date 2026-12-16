@@ -1459,6 +1459,7 @@ function MessageItem({
         {invocationsByMessage.has(message.id) && (
           <InvocationChips
             recalled={Boolean(message.deletedAt)}
+            ra2a={message.ra2a}
             connectionState={connectionState}
             invocations={invocationsByMessage.get(message.id) ?? []}
             allInvocations={invocations}

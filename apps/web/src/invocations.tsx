@@ -22,6 +22,7 @@ import {
 import { Tooltip } from "./tooltip";
 import { Button } from "./button";
 import { Pressable } from "./pressable";
+import type { Ra2aMeta } from "./ra2a-message";
 
 /** 人点一次「继续」为当前 Agent 对话追加的轮数，同时放宽连续轮数、同一对每天次数和来回检测 */
 export const BUDGET_EXTEND_TURNS = 10;
@@ -515,8 +516,11 @@ export function InvocationChips({
   flashedIds,
   readOnly = false,
   recalled = false,
+  ra2a,
 }: {
   recalled?: boolean;
+  /** 触发消息带的 ra2a 字段（kind=ra2a 的调用据此在详情里渲染任务时间线） */
+  ra2a?: Ra2aMeta | undefined;
   /**
    * 「查看过程」：进行中、等你回答、排队时跳到对话流里那张过程卡。
    * 对话流里有对应卡片时才返回处理函数，没有就不出按钮
@@ -975,6 +979,7 @@ export function InvocationChips({
         <InvocationDetails
           invocation={selected}
           steps={traces?.get(selected.id)}
+          ra2a={ra2a}
           label={invocationStatusLabel(
             selected,
             participants.some((p) => p.id === selected.agentId && p.status !== "offline"),

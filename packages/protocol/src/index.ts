@@ -922,6 +922,11 @@ export const invocationSchema = z.object({
    * Bridge 按它把子任务放进单独的会话；老服务端没有这一项，一律按 main 处理。
    */
   laneKey: z.string().min(1).max(64).optional(),
+  /**
+   * 这次调用是 RA2A 跨域任务投递（触发消息带 ra2a 字段）：网页据此渲染 RA2A 任务时间线，
+   * 而不是普通的执行过程。普通调用没有这一项，照旧按 TraceStep 时间线渲染。
+   */
+  kind: z.literal("ra2a").optional(),
   status: invocationStatusSchema,
   messageRecalled: z.boolean().optional(),
   blockReason: invocationBlockReasonSchema.optional(),

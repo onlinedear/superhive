@@ -77,6 +77,29 @@ function shortAlias(alias: string): string {
   return `ra-${alias.replace(/^a-/, "").slice(0, 4)}`;
 }
 
+/** /peers/{id}/tasks 只读接口返回的任务状态（6 步时间线里的关键节点 + 终态） */
+type Ra2aTaskState =
+  | "sent"
+  | "accepted"
+  | "dispatched"
+  | "processing"
+  | "result"
+  | "failed"
+  | "cancelled"
+  | "timed_out";
+
+/** 一条任务的展示快照；connector 进程内内存维护，重启即清空（只读接口，v1 够用） */
+type TaskTimelineEntry = {
+  alias: string;
+  peerId: string;
+  state: Ra2aTaskState;
+  sentAt: string;
+  updatedAt: string;
+  errorCode: string | null;
+  traceId: string | null;
+  msgId: string | null;
+};
+
 /** 从 @peer 的正文里去掉 @peer 前缀，得到要转交的正文 */
 function extractText(content: string, peer: string): string {
   const text = content.replace(new RegExp(`@${peer}\\b`, "g"), "").trim();
@@ -110,8 +133,30 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
   const store = new Store(cfg.storePath, { dedupTtlSec: cfg.dedupTtlSec });
   const engine = createEngine({ cfg, store, log: () => {} });
 
+  // ---- 任务时间线：内存 Map，/peers/{id}/tasks 只读接口从这读 ----
+  const tasks = new Map<string, TaskTimelineEntry>();
+  const recordTask = (
+    alias: string,
+    patch: Partial<Omit<TaskTimelineEntry, "alias" | "peerId">>,
+  ): void => {
+    const nowIso = new Date().toISOString();
+    const prev = tasks.get(alias);
+    tasks.set(alias, {
+      alias,
+      peerId: opts.peer,
+      state: prev?.state ?? "sent",
+      sentAt: prev?.sentAt ?? nowIso,
+      updatedAt: nowIso,
+      errorCode: prev?.errorCode ?? null,
+      traceId: prev?.traceId ?? null,
+      msgId: prev?.msgId ?? null,
+      ...patch,
+    });
+  };
+
   const pending = new Map<string, { resolve: (ok: boolean) => void; timer: NodeJS.Timeout }>();
-  engine.setResultArrivedCallback((alias) => {
+  engine.setResultArrivedCallback((alias, _taskId, _peerId, outcome) => {
+    recordTask(alias, { state: outcome === "failure" ? "failed" : "result" });
     const waiter = pending.get(alias);
     if (waiter) {
       pending.delete(alias);
@@ -136,6 +181,7 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
             payload: { text },
             contextId,
           });
+          recordTask(sent.alias, { state: "sent", msgId: sent.msgId });
           // interim：转交确认
           await client.sendMessage({
             content: `已转交给 ${opts.peer}（任务 ${shortAlias(sent.alias)}，最多等 ${timeoutMin} 分钟）`,
@@ -154,6 +200,7 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
           const result = engine.getResult(sent.alias);
           const body = typeof result?.body === "string" ? result.body : JSON.stringify(result?.body ?? "");
           if (!ok) {
+            recordTask(sent.alias, { state: "timed_out" });
             await client.sendMessage({
               content: `${opts.peer} 已经接过任务，但没有给出结果`,
               clientMessageId: randomUUID(),
@@ -195,6 +242,7 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
       hooks.onDispatched(msg.envelope.msgId, `inbound-${Date.now()}`);
       const text = extractTextFromPayload(msg.payload);
       const alias = msg.envelope.replyTo;
+      if (alias) recordTask(alias, { state: "dispatched", msgId: msg.envelope.msgId });
       void client
         .sendMessage({
           content: `[外部 ${opts.peer}] ${text}`,
@@ -265,6 +313,24 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
           ],
           limits: { queueMax: 1000, ratePerMin: 20, timeoutSec: opts.timeoutSec },
         });
+        return;
+      }
+      // 只读任务时间线接口（nginx 反代 /ra2a-connector/peers/{id}/tasks → 这里）：匿名 GET，
+      // 返回这个 peer 最近的任务状态；不暴露任何写操作（D2 凭据不进浏览器）
+      const tasksMatch = route.match(/^\/peers\/([^/]+)\/tasks$/);
+      if (tasksMatch && req.method === "GET") {
+        const peerId = tasksMatch[1];
+        if (peerId !== opts.peer) {
+          respond(404, { code: "peer_not_found" });
+          return;
+        }
+        const rawLimit = Number.parseInt(url.searchParams.get("limit") ?? "50", 10);
+        const limit = Math.min(Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 50, 200);
+        const list = [...tasks.values()]
+          .filter((entry) => entry.peerId === peerId)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+          .slice(0, limit);
+        respond(200, list);
         return;
       }
       const auth = authenticatePeer(req.headers, cfg.peers);

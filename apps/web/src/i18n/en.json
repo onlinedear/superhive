@@ -4037,5 +4037,17 @@
   "共享令牌": "Shared token",
   "ingress 端口": "Ingress port",
   "先填好 RA2A 对端信息": "Fill in the RA2A peer details first",
-  "RA2A 对端是另一个 RA2A 协议服务，通过独立连接器进程接入，没有本地权限概念。": "An RA2A peer is another RA2A protocol service, connected through a standalone connector process; it has no local permissions."
+  "RA2A 对端是另一个 RA2A 协议服务，通过独立连接器进程接入，没有本地权限概念。": "An RA2A peer is another RA2A protocol service, connected through a standalone connector process; it has no local permissions.",
+  "RA2A 任务时间线": "RA2A task timeline",
+  "已发送": "Sent",
+  "已接收 202": "Accepted (202)",
+  "已分发": "Dispatched",
+  "已送达房间": "Delivered to room",
+  "尚未": "Not yet",
+  "任务短码": "Task",
+  "消息短码": "Message",
+  "发往对端": "To peer",
+  "来自对端": "From peer",
+  "追踪": "Trace",
+  "错误码": "Error code"
 }

@@ -255,6 +255,7 @@ type InvocationRow = {
   parent_invocation_id: string | null;
   continuation: InvocationContinuation | null;
   lane_key?: string | null;
+  kind?: string | null;
   question_message_id?: string | null;
   question_seq?: number | null;
   on_behalf_of_id?: string | null;
@@ -661,6 +662,7 @@ function mapInvocation(row: InvocationRow): Invocation {
     ...(row.parent_invocation_id ? { parentInvocationId: row.parent_invocation_id } : {}),
     ...(row.continuation ? { continuation: row.continuation } : {}),
     ...(row.lane_key ? { laneKey: row.lane_key } : {}),
+    ...(row.kind === "ra2a" ? { kind: "ra2a" as const } : {}),
     status: row.status,
     ...(row.block_reason ? { blockReason: row.block_reason } : {}),
     ...(row.detail ? { detail: row.detail } : {}),
@@ -967,6 +969,7 @@ export class HiveDatabase {
         received_at TEXT,
         started_at TEXT,
         finished_at TEXT,
+        kind TEXT,
         UNIQUE(message_id, agent_id)
       );
       CREATE INDEX IF NOT EXISTS invocations_room ON invocations(room_id, created_at);
@@ -1222,6 +1225,10 @@ export class HiveDatabase {
     if (!invocationColumns.some((column) => column.name === "lane_key")) {
       // 这次调用属于 Agent 的哪一道会话（见 Invocation.laneKey）；老数据为空，按主道处理
       this.db.exec("ALTER TABLE invocations ADD COLUMN lane_key TEXT");
+    }
+    if (!invocationColumns.some((column) => column.name === "kind")) {
+      // RA2A 跨域任务投递的调用（见 Invocation.kind）；老数据为空，按普通调用处理
+      this.db.exec("ALTER TABLE invocations ADD COLUMN kind TEXT");
     }
     if (!invocationColumns.some((column) => column.name === "question_message_id")) {
       // 等人回答时 Agent 发的那条提问（见 Invocation.questionMessageId）；老数据为空，网页按旧办法找
@@ -2579,9 +2586,9 @@ export class HiveDatabase {
         `INSERT INTO invocations(
           id, room_id, message_id, agent_id, agent_name, requester_id, requester_name,
           requester_type, status, block_reason, detail, detail_text, parent_invocation_id,
-          continuation, lane_key, on_behalf_of_id, on_behalf_of_name, attempts, created_at,
+          continuation, lane_key, kind, on_behalf_of_id, on_behalf_of_name, attempts, created_at,
           updated_at
-        ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+        ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
       )
       .run(
         id,
@@ -2598,6 +2605,7 @@ export class HiveDatabase {
         input.parentInvocationId ?? null,
         input.continuation ?? null,
         this.laneFor(id, input.message, input.agent.id, input.parentInvocationId),
+        input.message.ra2a ? "ra2a" : null,
         onBehalfOf?.id ?? null,
         onBehalfOf?.name ?? null,
         now,
