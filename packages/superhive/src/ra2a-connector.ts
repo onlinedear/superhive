@@ -135,6 +135,14 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
 
   // ---- 任务时间线：内存 Map，/peers/{id}/tasks 只读接口从这读 ----
   const tasks = new Map<string, TaskTimelineEntry>();
+  // 端到端耗时样本（sent → result/failed），用于 /status 的 p95 指标
+  const latencies: number[] = [];
+  const p95 = (values: number[]): number => {
+    if (values.length === 0) return 0;
+    const sorted = [...values].sort((a, b) => a - b);
+    const idx = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
+    return Math.round(sorted[idx] ?? 0);
+  };
   const recordTask = (
     alias: string,
     patch: Partial<Omit<TaskTimelineEntry, "alias" | "peerId">>,
@@ -156,6 +164,8 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
 
   const pending = new Map<string, { resolve: (ok: boolean) => void; timer: NodeJS.Timeout }>();
   engine.setResultArrivedCallback((alias, _taskId, _peerId, outcome) => {
+    const prev = tasks.get(alias);
+    if (prev) latencies.push(Date.now() - Date.parse(prev.sentAt));
     recordTask(alias, { state: outcome === "failure" ? "failed" : "result" });
     const waiter = pending.get(alias);
     if (waiter) {
@@ -306,7 +316,11 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
               state: "online",
               direction: "duplex",
               queue: 0,
-              p95Ms: 0,
+              p95Ms: p95(latencies),
+              avgMs: latencies.length
+                ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length)
+                : 0,
+              samples: latencies.length,
               drops: 0,
               lastError: null,
             },
