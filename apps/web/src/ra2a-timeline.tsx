@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { t } from "./i18n";
 import { shortAlias, type Ra2aMeta } from "./ra2a-message";
 import "./styles/ra2a.css";
@@ -57,6 +58,58 @@ export function Ra2aTaskTimeline({
   /** 结果消息的 msgId 短码；v1 的 message.ra2a 里没有，先不传 */
   msgId?: string;
 }) {
+  const [remote, setRemote] = useState<{
+    timestamps: Partial<Record<Ra2aStepKey, string>>;
+    msgId?: string;
+    attempts?: number;
+  } | null>(null);
+  const alias = ra2a.alias;
+  useEffect(() => {
+    if (!alias) return;
+    let cancelled = false;
+    const run = async () => {
+      try {
+        const res = await fetch(
+          `/ra2a-connector/peers/${encodeURIComponent(ra2a.peer)}/tasks?limit=50`,
+        );
+        if (!res.ok) return;
+        const list = (await res.json()) as Array<{
+          alias: string;
+          msgId?: string | null;
+          attempts?: number;
+          sentAt?: string;
+          acceptedAt?: string | null;
+          dispatchedAt?: string | null;
+          processingAt?: string | null;
+          resultAt?: string | null;
+        }>;
+        const hit = list.find((item) => item.alias === alias);
+        if (!hit || cancelled) return;
+        const time = (value?: string | null) =>
+          value ? new Date(value).toLocaleTimeString() : undefined;
+        setRemote({
+          timestamps: {
+            sent: time(hit.sentAt),
+            accepted: time(hit.acceptedAt),
+            dispatched: time(hit.dispatchedAt),
+            processing: time(hit.processingAt),
+            result: time(hit.resultAt),
+            delivered: time(hit.resultAt),
+          },
+          msgId: hit.msgId ? hit.msgId.slice(0, 8) : undefined,
+          attempts: hit.attempts ?? 0,
+        });
+      } catch {
+        /* 连接器未部署/读不到：保持「尚未」，不报错 */
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [alias, ra2a.peer]);
+  const mergedTimestamps = { ...remote?.timestamps, ...timestamps };
+  const mergedMsgId = msgId ?? remote?.msgId;
   const reached = ra2aStepsReached(ra2a.state);
   const steps: ReadonlyArray<{ key: Ra2aStepKey; label: string }> = [
     { key: "sent", label: t("已发送") },
@@ -73,10 +126,10 @@ export function Ra2aTaskTimeline({
           <dt>{t("任务短码")}</dt>
           <dd>{ra2a.alias ? shortAlias(ra2a.alias) : "—"}</dd>
         </div>
-        {msgId ? (
+        {mergedMsgId ? (
           <div>
             <dt>{t("消息短码")}</dt>
-            <dd>{msgId}</dd>
+            <dd>{mergedMsgId}</dd>
           </div>
         ) : null}
         <div>
@@ -99,11 +152,17 @@ export function Ra2aTaskTimeline({
             <dd className="ra2a-timeline-mono">{ra2a.errorCode}</dd>
           </div>
         ) : null}
+        {remote?.attempts ? (
+          <div>
+            <dt>{t("自动重试")}</dt>
+            <dd>{t("{0} 次", { 0: remote.attempts })}</dd>
+          </div>
+        ) : null}
       </dl>
       <ol className="ra2a-timeline-steps">
         {steps.map((step, index) => {
           const done = index < reached;
-          const timestamp = timestamps?.[step.key];
+          const timestamp = mergedTimestamps?.[step.key];
           return (
             <li
               key={step.key}
@@ -119,5 +178,41 @@ export function Ra2aTaskTimeline({
         })}
       </ol>
     </section>
+  );
+}
+
+/** 失败卡片的「查看详情」弹层：只渲染时间线，不依赖 invocations。 */
+export function Ra2aDetailsDialog({
+  ra2a,
+  onClose,
+}: {
+  ra2a: Ra2aMeta;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div
+      className="ra2a-details-overlay"
+      role="presentation"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="ra2a-details-dialog" role="dialog" aria-modal="true">
+        <header className="ra2a-details-head">
+          <strong>{t("RA2A 任务详情")}</strong>
+          <button type="button" className="ra2a-details-close" onClick={onClose}>
+            {t("关闭")}
+          </button>
+        </header>
+        <Ra2aTaskTimeline ra2a={ra2a} />
+      </div>
+    </div>
   );
 }

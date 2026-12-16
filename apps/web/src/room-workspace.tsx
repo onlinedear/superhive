@@ -872,6 +872,7 @@ export type RoomWorkspaceProps = {
   memberRecoveryActions: SidePanelProps["memberRecoveryActions"];
   openAgentTerminal: MessageListProps["openAgentTerminal"];
   openProxySettings: () => void;
+  onOpenRa2aSettings?: () => void;
   setRetryModelFor: MessageListProps["setRetryModelFor"];
   openRoomDialog: (
     dialog: { mode: "create" } | { mode: "manage"; room: RoomSummary },
@@ -936,6 +937,7 @@ export function RoomWorkspace({
   memberRecoveryActions,
   openAgentTerminal,
   openProxySettings,
+  onOpenRa2aSettings,
   setRetryModelFor,
   openRoomDialog,
   openSenderMenu,
@@ -1162,6 +1164,7 @@ export function RoomWorkspace({
               localAgentFor={localAgentFor}
               openAgentTerminal={openAgentTerminal}
               {...(local.enabled && !remote ? { openProxySettings } : {})}
+              onOpenRa2aSettings={onOpenRa2aSettings}
               canViewWorkspace={canViewWorkspace}
               openWorkspaceFor={openWorkspaceFor}
               seenTargets={attention.seenTargets}

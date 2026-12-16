@@ -12,12 +12,15 @@ import "./styles/ra2a-settings.css";
 type Ra2aPeerStatus = {
   id: string;
   name: string;
-  state: "online" | "degraded" | "offline" | "disabled" | "error";
+  state: "online" | "degraded" | "offline" | "disabled" | "error" | "unknown";
   direction: "duplex" | "in" | "out";
   queue: number;
   p95Ms: number;
   drops: number;
   lastError: string | null;
+  /** 最近一次真实接触（ACK/结果/入站）的时间；null = 从未接触过 */
+  lastContactAt?: string | null;
+  lastContactAgeSec?: number | null;
 };
 
 type Ra2aStatusResponse = {
@@ -42,6 +45,8 @@ function peerStateLabel(state: Ra2aPeerStatus["state"]): string {
       return t("已禁用");
     case "error":
       return t("异常");
+    case "unknown":
+      return t("未知");
   }
 }
 

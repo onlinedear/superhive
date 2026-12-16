@@ -100,6 +100,10 @@ export type ChatMessage = {
       | "cancelled"
       | "timed_out";
     errorCode?: string;
+    /** interim 用：这次任务最多等多少秒（界面据此本地化「最多等 N 分钟」） */
+    timeoutSec?: number;
+    /** final 用：从发出到拿到结果的毫秒数 */
+    elapsedMs?: number;
   };
 };
 

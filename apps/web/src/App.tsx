@@ -471,6 +471,11 @@ export function App({
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("chat");
+  /** RA2A 失败卡片的「检查设置」：直接落到设置里的连接器页 */
+  const openRa2aSettings = useCallback(() => {
+    setSettingsTab("connector");
+    setSettingsOpen(true);
+  }, []);
   /** 从接入 Agent 弹窗跳到「Agent 运行时」时要看的 CLI；关掉设置后回到接入弹窗 */
   const [runtimesFocus, setRuntimesFocus] = useState<SelectableAgentProvider>();
   /** 侧栏「别人的服务器」里点了只有 Agent 在的房间：打开设置并定位到那一行 */
@@ -3435,6 +3440,7 @@ export function App({
           memberRecoveryActions={memberRecoveryActions}
           openAgentTerminal={openAgentTerminal}
           openProxySettings={openProxySettings}
+          onOpenRa2aSettings={openRa2aSettings}
           setRetryModelFor={setRetryModelFor}
           openRoomDialog={openRoomDialog}
           openSenderMenu={openSenderMenu}

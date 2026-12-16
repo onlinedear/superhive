@@ -50,6 +50,14 @@ export function ra2aFailureCode(ra2a: Ra2aMeta): string {
 }
 
 /** final 消息底部的 meta 行（任务短码 · 来源 peer · 追踪 traceId） */
+function formatDuration(ms: number): string {
+  if (ms < 1000) return `${ms}ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  const minutes = Math.floor(ms / 60_000);
+  const seconds = Math.round((ms % 60_000) / 1000);
+  return `${minutes}m${seconds}s`;
+}
+
 export function Ra2aFinalMeta({ ra2a }: { ra2a: Ra2aMeta }) {
   return (
     <div className="ra2a-final-meta" role="note">
@@ -62,13 +70,32 @@ export function Ra2aFinalMeta({ ra2a }: { ra2a: Ra2aMeta }) {
           {t("追踪 {traceId}", { traceId: ra2a.traceId })}
         </span>
       ) : null}
+      {typeof ra2a.elapsedMs === "number" ? (
+        <span className="ra2a-final-meta-duration">
+          {t("用时 {duration}", { duration: formatDuration(ra2a.elapsedMs) })}
+        </span>
+      ) : null}
     </div>
   );
 }
 
 /** 失败卡片：三类标题 + 错误码 + 对应按钮（ui-spec 第 3.3.C / 第 6 节） */
-export function Ra2aFailureCard({ ra2a }: { ra2a: Ra2aMeta }) {
+export function Ra2aFailureCard({
+  ra2a,
+  onRestart,
+  onSettings,
+  onDetails,
+}: {
+  ra2a: Ra2aMeta;
+  /** 用原消息重新发起一次任务（把 @peer 的正文放回输入框） */
+  onRestart?: () => void;
+  /** 打开「设置 → 连接器」检查凭据与状态 */
+  onSettings?: () => void;
+  /** 打开任务时间线详情 */
+  onDetails?: () => void;
+}) {
   const kind = ra2aFailureKind(ra2a);
+  const action = kind === "unsafe" ? onSettings : onRestart;
   return (
     <div className={`ra2a-failure ra2a-failure-${kind}`} role="alert" aria-live="polite">
       <div className="ra2a-failure-head">
@@ -76,25 +103,20 @@ export function Ra2aFailureCard({ ra2a }: { ra2a: Ra2aMeta }) {
         <span className="ra2a-failure-title">{ra2aFailureTitle(ra2a)}</span>
         <span className="ra2a-failure-code">{ra2aFailureCode(ra2a)}</span>
       </div>
-      <div className="ra2a-failure-actions">
-        {kind === "transient" ? (
-          <>
-            <Button size="sm">{t("重试")}</Button>
-            <Button size="sm" variant="ghost">
-              {t("取消")}
-            </Button>
-          </>
-        ) : kind === "uncertain" ? (
-          <>
-            <Button size="sm" variant="ghost">
+      {action || onDetails ? (
+        <div className="ra2a-failure-actions">
+          {onDetails ? (
+            <Button size="sm" variant="ghost" onClick={onDetails}>
               {t("查看详情")}
             </Button>
-            <Button size="sm">{t("重新发起")}</Button>
-          </>
-        ) : (
-          <Button size="sm">{t("检查设置")}</Button>
-        )}
-      </div>
+          ) : null}
+          {action ? (
+            <Button size="sm" onClick={action}>
+              {kind === "unsafe" ? t("检查设置") : t("重新发起")}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
