@@ -40,6 +40,7 @@ type Ra2aConnectorOptions = {
   timeoutSec: number;
   direction: "in" | "out" | "duplex";
   stateDir: string | undefined;
+  persona: string;
 };
 
 function parseArgs(argv: string[]): Ra2aConnectorOptions {
@@ -61,6 +62,7 @@ function parseArgs(argv: string[]): Ra2aConnectorOptions {
   const timeoutRaw = get("timeout");
   const directionRaw = get("direction");
   const stateDir = get("state-dir");
+  const persona = get("persona") ?? "RA2A 对端 · 跨域任务投递";
   if (!serverUrl || !token || !roomId || !peer || !url) {
     throw new Error(
       "缺少参数：--server、--token（或 --join-token-file）、--room、--peer、--url 都是必填（--peer-token-file 或 --token-file 二选一）",
@@ -82,6 +84,7 @@ function parseArgs(argv: string[]): Ra2aConnectorOptions {
         ? directionRaw
         : "duplex",
     stateDir,
+    persona,
   };
 }
 
@@ -611,6 +614,7 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
       username: opts.peer,
       token: opts.token,
       provider: "ra2a",
+      persona: opts.persona,
     },
     handlers,
   );
