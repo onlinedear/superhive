@@ -2,7 +2,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createRef, useState, type ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DOCS_BASE_URL } from "@superhive/protocol";
 import { setLocalePreference } from "./i18n";
 import { DESKTOP_DOWNLOAD_URL, RoomSidebar } from "./room-sidebar";
 import type { RoomSummary } from "@superhive/protocol";
@@ -694,26 +693,14 @@ describe("sidebar user menu", () => {
     expect(setUserMenuOpen).toHaveBeenCalledWith(false);
   });
 
-  it("links 「帮助与文档」 to the docs site in a new tab, in the interface language", () => {
+  it("links 「帮助与文档」 to the internal docs site in a new tab", () => {
     const setUserMenuOpen = vi.fn();
-    const { rerender } = render(
-      <RoomSidebar {...props({ userMenuOpen: true, setUserMenuOpen })} />,
-    );
+    render(<RoomSidebar {...props({ userMenuOpen: true, setUserMenuOpen })} />);
     const docs = screen.getByRole("menuitem", { name: /帮助与文档/ });
-    expect(docs.getAttribute("href")).toBe(DOCS_BASE_URL);
+    expect(docs.getAttribute("href")).toBe("https://rooter.park.mcd.ai/docs");
     expect(docs.getAttribute("target")).toBe("_blank");
     fireEvent.click(docs);
     expect(setUserMenuOpen).toHaveBeenCalledWith(false);
-
-    setLocalePreference("en");
-    try {
-      rerender(<RoomSidebar {...props({ userMenuOpen: true })} />);
-      expect(screen.getByRole("menuitem", { name: /Help & docs/ }).getAttribute("href")).toBe(
-        `${DOCS_BASE_URL}en/`,
-      );
-    } finally {
-      setLocalePreference("zh-CN");
-    }
   });
 
   it("links 「下载客户端」 to the latest GitHub release in the browser, but not in the desktop app", () => {
@@ -723,7 +710,7 @@ describe("sidebar user menu", () => {
       <RoomSidebar {...props({ userMenuOpen: true, setUserMenuOpen, setMobilePanel })} />,
     );
     const download = screen.getByRole("menuitem", { name: /下载客户端/ });
-    expect(DESKTOP_DOWNLOAD_URL).toBe("https://github.com/wangrongding/SuperHive/releases/latest");
+    expect(DESKTOP_DOWNLOAD_URL).toBe("https://rooter.park.mcd.ai/download/");
     expect(download.getAttribute("href")).toBe(DESKTOP_DOWNLOAD_URL);
     expect(download.getAttribute("target")).toBe("_blank");
     expect(download.getAttribute("rel")).toBe("noreferrer");

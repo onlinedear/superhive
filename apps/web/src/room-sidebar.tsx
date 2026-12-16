@@ -14,7 +14,6 @@ import {
   type ThemePreference,
 } from "./app-storage";
 import { avatarHueStyle } from "./avatar";
-import { docsHref } from "./docs-link";
 import {
   useEffect,
   useId,
@@ -39,7 +38,6 @@ import { shortcutOf } from "./shortcuts";
 import { Button, IconButton } from "./button";
 import { DesktopUpdateEntry } from "./desktop-update";
 import { desktopBridge } from "./desktop-bridge";
-import { SUPERHIVE_REPOSITORY } from "./feedback";
 import { returnFocus } from "./focus-return";
 import { openJoinDialog } from "./join-remote";
 import {
@@ -64,8 +62,8 @@ import {
 import { Pressable } from "./pressable";
 import { UnseenDoneMark, isUnseenDoneClick, unseenDoneTitle } from "./unseen-done";
 
-/** 浏览器里「下载客户端」指向的地方：GitHub Releases 最新版（有 Windows 安装包和 macOS dmg） */
-export const DESKTOP_DOWNLOAD_URL = "https://github.com/wangrongding/SuperHive/releases/latest";
+/** 浏览器里「下载客户端」指向的地方：内网下载落地页（自动识别 Windows/macOS） */
+export const DESKTOP_DOWNLOAD_URL = "https://rooter.park.mcd.ai/download/";
 
 /** 分组的右键菜单（和「⋯」）要用到的：组在置顶顺序里的写法、组里的房间、折叠没有和折叠开关 */
 export type RoomGroupMenuTarget = {
@@ -552,7 +550,7 @@ export function RoomSidebar({
             <a
               role="menuitem"
               className="user-menu-docs"
-              href={docsHref("home")}
+              href="https://rooter.park.mcd.ai/docs"
               target="_blank"
               rel="noreferrer"
               onClick={() => {
@@ -562,21 +560,6 @@ export function RoomSidebar({
             >
               <Icon name="help" size={15} />
               <span>{t("帮助与文档")}</span>
-              <Icon name="external" size={13} />
-            </a>
-            <a
-              role="menuitem"
-              className="user-menu-external"
-              href={SUPERHIVE_REPOSITORY}
-              target="_blank"
-              rel="noreferrer"
-              onClick={() => {
-                setUserMenuOpen(false);
-                setMobilePanel(undefined);
-              }}
-            >
-              <Icon name="github" size={15} />
-              <span>GitHub</span>
               <Icon name="external" size={13} />
             </a>
             {/* 桌面客户端里不出：客户端自己有 DesktopUpdateEntry 管更新 */}
