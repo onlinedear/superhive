@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { t } from "./i18n";
+import { IconButton } from "./button";
+import { Icon } from "./app-icons";
 import { shortAlias, type Ra2aMeta } from "./ra2a-message";
 import "./styles/ra2a.css";
 
@@ -207,9 +209,9 @@ export function Ra2aDetailsDialog({
       <div className="ra2a-details-dialog" role="dialog" aria-modal="true">
         <header className="ra2a-details-head">
           <strong>{t("RA2A 任务详情")}</strong>
-          <button type="button" className="ra2a-details-close" onClick={onClose}>
-            {t("关闭")}
-          </button>
+          <IconButton className="ra2a-details-close" label={t("关闭")} onClick={onClose}>
+            <Icon name="close" size={18} />
+          </IconButton>
         </header>
         <Ra2aTaskTimeline ra2a={ra2a} />
       </div>
