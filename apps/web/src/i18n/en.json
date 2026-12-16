@@ -4027,5 +4027,6 @@
   "仅收": "Receive only",
   "仅发": "Send only",
   "降级": "Degraded",
-  "已禁用": "Disabled"
+  "已禁用": "Disabled",
+  "异常": "Error"
 }
