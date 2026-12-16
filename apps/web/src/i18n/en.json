@@ -4056,5 +4056,6 @@
   "用时 {duration}": "Took {duration}",
   "RA2A 任务详情": "RA2A task details",
   "自动重试": "Auto retries",
-  "{0} 次": "{0} times"
+  "{0} 次": "{0} times",
+  "RA2A 对端的模型与思考强度由对端管理，这里不能修改。连接器状态与热插拔命令见「设置 → 连接器」。": "The RA2A peer manages its own model and reasoning effort; they cannot be changed here. See Settings → Connector for status and hot-plug commands."
 }

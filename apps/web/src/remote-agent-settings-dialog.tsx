@@ -77,7 +77,9 @@ export function RemoteAgentSettingsDialog({
     };
   }, [roomId, name]);
 
-  const outdated = state?.supported === false;
+  // RA2A 对端没有“本地模型/思考强度”这回事：supported=false 是因为能力不同，不是 Bridge 旧。
+  const ra2a = state?.provider === "ra2a";
+  const outdated = state?.supported === false && !ra2a;
   const loadModels = useCallback(
     async (refresh: boolean) => {
       if (refresh) setModels(undefined);
@@ -216,6 +218,13 @@ export function RemoteAgentSettingsDialog({
             <p className="local-agent-notice" role="status">
               {t(
                 "这个 Agent 的 Bridge 是旧版，先在它所在的电脑上更新：全局安装的跑 hive update，用 npx 的重新跑一遍 npx --yes superhive@latest join …。重新接入后就能在这里改。",
+              )}
+            </p>
+          )}
+          {ra2a && (
+            <p className="local-agent-notice" role="status">
+              {t(
+                "RA2A 对端的模型与思考强度由对端管理，这里不能修改。连接器状态与热插拔命令见「设置 → 连接器」。",
               )}
             </p>
           )}
