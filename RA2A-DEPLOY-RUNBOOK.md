@@ -64,6 +64,33 @@ xlsx 兜底（离线环境常见）：
 - 任务「pong」：e2e p95 5338ms（含模型），protocol protoP95 35ms（旧版 276ms）
 - tasks: acceptedAt 与 resultAt 均有值；traceId 由连接器生成（tr-uuid）并写回 outbox envelope，三处一致
 
+## 4.1 与真实对端做端到端 trace 验证（chloe）
+
+1) 对端（.156）在 /opt/ra2a-chloe/config.json 的 peers 里加：
+
+     hive-chloe: { url: https://rooter.park.mcd.ai/ra2a-connector/ra2a/v1, token: <共享 token> }
+
+   重启 ra2a-chloe。
+
+2) 本端（.120）/etc/ra2a-connector/chloe.env 设 PEER_URL=https://steven.park.mcd.ai/ra2a/v1，
+   /etc/ra2a-connector/chloe.token 写同一个共享 token；重启 ra2a-connector@chloe。
+
+3) nginx 必须允许 POST 进入 ingress（否则结果回写 403）：
+
+     location /ra2a-connector/ra2a/v1/ {
+       proxy_pass http://127.0.0.1:8090/ra2a/v1/;
+       proxy_http_version 1.1;
+       proxy_set_header Host $host;
+     }
+
+4) 发一条带标记的消息，验证三处 traceId 一致：
+
+     ssh root@10.126.29.156 'sqlite3 /opt/ra2a-chloe/chloe.sqlite "select json_extract(payload,'$.traceId'), substr(json_extract(payload,'$.text'),1,20) from ra2a_inbox order by rowid desc limit 1"'
+     curl -s 'https://rooter.park.mcd.ai/ra2a-connector/peers/chloe/tasks?limit=1'
+     ssh root@10.126.29.120 'sqlite3 /var/lib/superhive/.superhive/hive.sqlite "select meta from messages order by seq desc limit 1"'
+
+本次实测 traceId = tr-2ff46c31-2134-4e66-8b39-a2ddc6dd20e2，三处一致；protoP95 37ms。
+
 ## 5. 回滚
 
     ssh -p 10022 root@10.126.29.120 'cd /usr/lib/node_modules/superhive && rm -rf dist && mv dist.bak.<时间戳> dist && systemctl restart superhive && systemctl restart ra2a-connector@chloe'

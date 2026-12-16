@@ -303,13 +303,14 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
         }
         try {
           const sentMs = Date.now();
+          const traceId = `tr-${randomUUID()}`;
           const sent = engine.send({
             peerId: opts.peer,
             method: "message/send",
-            payload: { text },
+            // payload 里也带一份：对端的日志/Agent 能直接按 traceId 对齐，不依赖 envelope 解析
+            payload: { text, traceId },
             contextId,
           });
-          const traceId = `tr-${randomUUID()}`;
           stampTrace(sent.msgId, traceId);
           recordTask(sent.alias, { state: "sent", msgId: sent.msgId, traceId });
           // 立即跑一次 outbound pass，不等 1 秒轮询：协议层 p95 才有机会进 100ms。
@@ -418,11 +419,17 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
       lastError = null;
       const text = extractTextFromPayload(msg.payload);
       const alias = msg.envelope.replyTo;
+      const inboundTrace =
+        msg.envelope.traceId ??
+        (msg.payload && typeof msg.payload === "object"
+          ? (msg.payload as { traceId?: string }).traceId
+          : undefined) ??
+        null;
       if (alias)
         recordTask(alias, {
           state: "dispatched",
           msgId: msg.envelope.msgId,
-          traceId: msg.envelope.traceId ?? null,
+          traceId: inboundTrace,
         });
       void client
         .sendMessage({

@@ -510,5 +510,5 @@ AC11 中英文案与第 6 节表格逐字一致。
 ### 2026-12-16（P4 修复，分支 feat/ra2a-connector）
 
 1. traceId 自己生成：每次 send 生成 tr-<uuid>，直接写回 outbox 的 envelope（core 0.1.0 的 send 不生成），对端与结果链路同一条 trace。
-2. 任务表与 final 消息 meta 都带 traceId；入站消息读取 envelope.traceId 记进任务。
+2. payload 里也带 traceId（对端日志可直接对齐），任务表与 final 消息 meta 同值；入站优先读 envelope.traceId，缺省读 payload.traceId。
 3. 实测：tr-88e8ca79… 在 outbox envelope、/tasks 与 final meta 三处一致。
