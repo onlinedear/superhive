@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guestAgentCommand } from "./agent-setup";
+import { guestAgentCommand, ra2aConnectorCommand } from "./agent-setup";
 
 const base =
   "npx --yes superhive@latest join --server http://10.0.0.2:8787 --room kx001 --name caibao-claude --token abc";
@@ -18,5 +18,38 @@ describe("guestAgentCommand", () => {
 
   it("configures OpenClaw's MCP", () => {
     expect(guestAgentCommand(base, "openclaw")).toContain("--openclaw-configure-mcp --background");
+  });
+});
+
+describe("ra2aConnectorCommand", () => {
+  it("writes the shared token to a 600 file and starts the connector", () => {
+    expect(
+      ra2aConnectorCommand({
+        server: "http://127.0.0.1:8787",
+        joinToken: "abc123",
+        roomId: "kx001",
+        peer: "chloe",
+        url: "http://10.0.0.9:8090/ra2a/v1",
+        token: "s3cret",
+        port: "8090",
+      }),
+    ).toBe(
+      "mkdir -p /etc/ra2a-connector && printf '%s' 's3cret' > /etc/ra2a-connector/chloe.token && chmod 600 /etc/ra2a-connector/chloe.token\n" +
+        "hive-ra2a-connector --server http://127.0.0.1:8787 --token abc123 --room kx001 --peer chloe --url http://10.0.0.9:8090/ra2a/v1 --peer-token-file /etc/ra2a-connector/chloe.token --ra2a-port 8090",
+    );
+  });
+
+  it("uses a placeholder join token when none is available", () => {
+    expect(
+      ra2aConnectorCommand({
+        server: "http://127.0.0.1:8787",
+        joinToken: undefined,
+        roomId: "kx001",
+        peer: "odin",
+        url: "http://10.0.0.9:8090/ra2a/v1",
+        token: "t",
+        port: "8090",
+      }),
+    ).toContain("--token <JOIN_TOKEN>");
   });
 });

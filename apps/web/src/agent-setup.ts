@@ -140,3 +140,25 @@ export function guestAgentCommand(command: string, provider: SelectableAgentProv
     .concat(provider === "openclaw" ? " --openclaw-configure-mcp" : "")
     .concat(/ --background\b/.test(withProvider) ? "" : " --background");
 }
+
+/** RA2A 对端接入表单里填的字段（shared token 是敏感凭据，只留在内存里，生成命令后不缓存） */
+export type Ra2aPeerFields = {
+  peer: string;
+  url: string;
+  token: string;
+  port: string;
+};
+
+/**
+ * RA2A 对端接入命令：先把 shared token 写进 /etc/ra2a-connector/<peer>.token（600），再启动
+ * 独立连接器进程 hive-ra2a-connector。joinToken 拿不到时用占位 <JOIN_TOKEN> 提醒人补。
+ */
+export function ra2aConnectorCommand(
+  fields: Ra2aPeerFields & { server: string; joinToken: string | undefined; roomId: string },
+): string {
+  const tokenFile = `/etc/ra2a-connector/${fields.peer}.token`;
+  const joinToken = fields.joinToken?.trim() || "<JOIN_TOKEN>";
+  const writeToken = `mkdir -p /etc/ra2a-connector && printf '%s' '${fields.token}' > ${tokenFile} && chmod 600 ${tokenFile}`;
+  const run = `hive-ra2a-connector --server ${fields.server} --token ${joinToken} --room ${fields.roomId} --peer ${fields.peer} --url ${fields.url} --peer-token-file ${tokenFile} --ra2a-port ${fields.port}`;
+  return `${writeToken}\n${run}`;
+}

@@ -7,6 +7,7 @@ import {
   agentProviderLabel,
   agentAccessOptions,
   AgentSetupStep,
+  ra2aConnectorCommand,
   type AgentAccessMode,
 } from "./agent-setup";
 import { agentNameFor, type SelectableAgentProvider } from "./agent-name";
@@ -15,7 +16,7 @@ import { ProviderChoices, providerSelectable } from "./agent-setup-providers";
 import { apiKeyBillingNote } from "./agent-clis";
 import { hasRuntimeConfig } from "./runtime-credentials";
 import { LanShareNote } from "./host-settings";
-import { useCallback, useState, type RefObject, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useId, useRef, useState, type RefObject, type Dispatch, type SetStateAction } from "react";
 import { Tooltip } from "./tooltip";
 import { Button, IconButton } from "./button";
 import { AccessSelector } from "./access-selector";
@@ -23,6 +24,66 @@ import { ShareAddressSelect, useShareAddress } from "./share-address";
 import { BeeCard, BeeCardShell } from "./bee-card";
 import { Pressable } from "./pressable";
 import { Disclosure } from "./disclosure";
+import { Input } from "./input";
+
+/** 接入类型：本地 Agent（默认，走 hive agent join）或 RA2A 对端（走独立连接器进程） */
+type AgentKind = "local" | "ra2a";
+
+/**
+ * 第 1 步顶部的分段切换：本地 Agent / RA2A 对端。用标签页语义（tablist/tab），
+ * 和邀请弹窗「有效期」同款外观（灰色轨道 + 白色滑块）。
+ */
+function AgentKindSwitch({
+  value,
+  onChange,
+}: {
+  value: AgentKind;
+  onChange: (kind: AgentKind) => void;
+}) {
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const options: Array<{ value: AgentKind; label: string }> = [
+    { value: "local", label: t("本地 Agent") },
+    { value: "ra2a", label: t("RA2A 对端") },
+  ];
+  const index = options.findIndex((option) => option.value === value);
+  return (
+    <div
+      ref={tabsRef}
+      className="agent-kind-switch"
+      role="tablist"
+      aria-label={t("接入类型")}
+      onKeyDown={(event) => {
+        const delta =
+          event.key === "ArrowRight" || event.key === "ArrowDown"
+            ? 1
+            : event.key === "ArrowLeft" || event.key === "ArrowUp"
+              ? -1
+              : 0;
+        if (!delta) return;
+        event.preventDefault();
+        const next = (index + delta + options.length) % options.length;
+        onChange(options[next]!.value);
+        tabsRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+      }}
+    >
+      {options.map((option, optionIndex) => {
+        const on = optionIndex === index;
+        return (
+          <Pressable
+            key={option.value}
+            role="tab"
+            aria-selected={on}
+            tabIndex={on ? 0 : -1}
+            className={on ? "on" : ""}
+            onClick={() => onChange(option.value)}
+          >
+            {option.label}
+          </Pressable>
+        );
+      })}
+    </div>
+  );
+}
 
 /** 第 1 步选中的第三方 CLI 要先登录（或配好 key）的说明；不用的返回 undefined */
 function cliLoginNote(provider: SelectableAgentProvider): string | undefined {
@@ -104,8 +165,10 @@ export function AgentSetupDialog({
   username,
   lanBlocked,
   rejoin,
+  roomId,
 }: {
   rejoin?: RemovedLocalAgent & { participantId: string };
+  roomId?: string;
   agentAccess: AgentAccessMode;
   agentConnected: boolean;
   agentDialogCloseRef: RefObject<HTMLButtonElement | null>;
@@ -118,7 +181,7 @@ export function AgentSetupDialog({
   chooseAgentAccess: (access: AgentAccessMode) => void;
   closeAgentDialog: () => void;
   commandCopied: boolean;
-  copyCommand: () => Promise<void>;
+  copyCommand: (command?: string) => Promise<void>;
   copyError: string | undefined;
   goToAgentStep: (step: AgentSetupStep) => void;
   local: LocalAgentsState;
@@ -150,6 +213,37 @@ export function AgentSetupDialog({
   const beeBlocked = agentStep === 1 && beeChosen && local.enabled === true && !beeReady;
   // Bee 卡片里选的模型：只给这次接入的 Bee 用（空串表示跟着 Bee 的默认模型）
   const [beeModel, setBeeModel] = useState("");
+  // 接入类型：本地 Agent（默认）或 RA2A 对端。RA2A 的 shared token 是敏感凭据，只留在组件内存里，
+  // 生成进命令供人复制，不写 localStorage、不落日志、不缓存
+  const [agentKind, setAgentKind] = useState<AgentKind>("local");
+  const [ra2aPeer, setRa2aPeer] = useState("");
+  const [ra2aUrl, setRa2aUrl] = useState("");
+  const [ra2aToken, setRa2aToken] = useState("");
+  const [ra2aPort, setRa2aPort] = useState("8090");
+  const ra2aFieldId = useId();
+  const ra2aPortNumber = Number(ra2aPort);
+  const ra2aReady =
+    ra2aPeer.trim() !== "" &&
+    ra2aUrl.trim() !== "" &&
+    ra2aToken.trim() !== "" &&
+    ra2aPort.trim() !== "" &&
+    Number.isInteger(ra2aPortNumber) &&
+    ra2aPortNumber > 0;
+  // RA2A 分支的「下一步」跳过第 2 步（权限），直接到第 3 步复制命令
+  const nextDisabled =
+    agentStep === 1
+      ? agentKind === "ra2a"
+        ? !ra2aReady
+        : !chosen || beeBlocked
+      : beeBlocked;
+  const nextHint =
+    agentStep === 1 && agentKind === "ra2a" && !ra2aReady
+      ? t("先填好 RA2A 对端信息")
+      : agentStep === 1 && !chosen
+        ? t("先选一个 Agent")
+        : beeBlocked
+          ? t("先填好 Bee 的服务商、API key 和模型")
+          : undefined;
   const chooseProvider = useCallback(
     (provider: SelectableAgentProvider) => {
       setAgentProvider(provider);
@@ -244,17 +338,19 @@ export function AgentSetupDialog({
                   ? t("选择要接入的 Agent")
                   : agentStep === 2
                     ? t("允许 {0} 在本机做什么？", { 0: agentProviderLabel(agentProvider) })
-                    : local.enabled
-                      ? local.mode === "device"
-                        ? t("在 {0} 上启动", { 0: local.hostLabel ?? t("Server 所在电脑") })
-                        : t("在本机启动")
-                      : t("复制命令，到终端运行")}
+                    : agentKind === "ra2a"
+                      ? t("复制命令，到终端运行")
+                      : local.enabled
+                        ? local.mode === "device"
+                          ? t("在 {0} 上启动", { 0: local.hostLabel ?? t("Server 所在电脑") })
+                          : t("在本机启动")
+                        : t("复制命令，到终端运行")}
               </h3>
               {agentStep === 1 && <DocsLink to="agentSetup">{t("接入指南")}</DocsLink>}
               {agentStep === 2 && <DocsLink to="permissions">{t("权限说明")}</DocsLink>}
             </div>
             {agentStep === 2 && <p>{t("只在 Agent 所在的电脑上生效，Hive Server 只转发消息。")}</p>}
-            {agentStep === 3 && (
+            {agentStep === 3 && agentKind !== "ra2a" && (
               <p>
                 {t("将以")}{" "}
                 <code>
@@ -270,8 +366,64 @@ export function AgentSetupDialog({
           </div>
 
           {agentStep === 1 && (
-            <ProviderChoices
-              local={local}
+            <>
+              <AgentKindSwitch value={agentKind} onChange={setAgentKind} />
+              {agentKind === "ra2a" ? (
+                <form className="ra2a-peer-form" onSubmit={(event) => event.preventDefault()}>
+                  <p className="agent-setup-hint">
+                    {t(
+                      "RA2A 对端是另一个 RA2A 协议服务，通过独立连接器进程接入，没有本地权限概念。",
+                    )}
+                  </p>
+                  <div className="ra2a-field">
+                    <label htmlFor={`${ra2aFieldId}-peer`}>{t("对端名")}</label>
+                    <Input
+                      id={`${ra2aFieldId}-peer`}
+                      type="text"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={ra2aPeer}
+                      onChange={(event) => setRa2aPeer(event.target.value)}
+                    />
+                  </div>
+                  <div className="ra2a-field">
+                    <label htmlFor={`${ra2aFieldId}-url`}>{t("对端 URL")}</label>
+                    <Input
+                      id={`${ra2aFieldId}-url`}
+                      type="url"
+                      inputMode="url"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="http://host:port/ra2a/v1"
+                      value={ra2aUrl}
+                      onChange={(event) => setRa2aUrl(event.target.value)}
+                    />
+                  </div>
+                  <div className="ra2a-field">
+                    <label htmlFor={`${ra2aFieldId}-token`}>{t("共享令牌")}</label>
+                    <Input
+                      id={`${ra2aFieldId}-token`}
+                      type="password"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={ra2aToken}
+                      onChange={(event) => setRa2aToken(event.target.value)}
+                    />
+                  </div>
+                  <div className="ra2a-field">
+                    <label htmlFor={`${ra2aFieldId}-port`}>{t("ingress 端口")}</label>
+                    <Input
+                      id={`${ra2aFieldId}-port`}
+                      type="number"
+                      inputMode="numeric"
+                      value={ra2aPort}
+                      onChange={(event) => setRa2aPort(event.target.value)}
+                    />
+                  </div>
+                </form>
+              ) : (
+                <ProviderChoices
+                  local={local}
               provider={agentProvider}
               chosen={chosen}
               choose={chooseProvider}
@@ -310,7 +462,9 @@ export function AgentSetupDialog({
                   </BeeCardShell>
                 )
               }
-            />
+                />
+              )}
+            </>
           )}
 
           {agentStep === 2 && (
@@ -356,6 +510,42 @@ export function AgentSetupDialog({
 
           {agentStep === 3 &&
             (() => {
+              // RA2A 对端分支：生成一条完整 bash 脚本（写 token 文件 + 启动连接器），
+              // 复用同一个「复制命令」按钮，不走 LocalLaunch，也没有权限说明
+              if (agentKind === "ra2a") {
+                const command = ra2aConnectorCommand({
+                  server: meta?.httpUrl ?? base,
+                  joinToken: meta?.joinToken,
+                  roomId: roomId ?? meta?.roomId ?? "",
+                  peer: ra2aPeer.trim(),
+                  url: ra2aUrl.trim(),
+                  token: ra2aToken,
+                  port: ra2aPort.trim() || "8090",
+                });
+                return (
+                  <div className="command">
+                    <div className="command-heading">
+                      <span className="terminal-dots" aria-hidden="true">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                      <small>{t("终端")}</small>
+                    </div>
+                    <code>{command}</code>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className="command-copy"
+                      disabled={!meta}
+                      onClick={() => void copyCommand(command)}
+                    >
+                      <Icon name={commandCopied ? "check" : "copy"} size={16} />
+                      <span>{commandCopied ? t("已复制到剪贴板") : t("复制命令")}</span>
+                    </Button>
+                  </div>
+                );
+              }
               // 复制命令这一整段：本机模式下折叠为"或复制命令"，否则直接展示
               const commandSection = (
                 <>
@@ -456,7 +646,7 @@ export function AgentSetupDialog({
         </div>
 
         <footer className="agent-dialog-footer">
-          {agentStep === 1 && local.enabled && (
+          {agentStep === 1 && agentKind === "local" && local.enabled && (
             <div className="agent-dialog-links">
               <Button
                 variant="ghost"
@@ -506,24 +696,26 @@ export function AgentSetupDialog({
           )}
           <div className="agent-dialog-nav dialog-actions">
             {agentStep > 1 && (
-              <Button onClick={() => goToAgentStep((agentStep - 1) as AgentSetupStep)}>
+              <Button
+                onClick={() =>
+                  goToAgentStep(
+                    (agentKind === "ra2a" && agentStep === 3 ? 1 : agentStep - 1) as AgentSetupStep,
+                  )
+                }
+              >
                 {t("上一步")}
               </Button>
             )}
             {agentStep < 3 ? (
-              <Tooltip
-                content={
-                  agentStep === 1 && !chosen
-                    ? t("先选一个 Agent")
-                    : beeBlocked
-                      ? t("先填好 Bee 的服务商、API key 和模型")
-                      : undefined
-                }
-              >
+              <Tooltip content={nextHint}>
                 <Button
                   variant="primary"
-                  disabled={(agentStep === 1 && !chosen) || beeBlocked}
-                  onClick={() => goToAgentStep((agentStep + 1) as AgentSetupStep)}
+                  disabled={nextDisabled}
+                  onClick={() =>
+                    goToAgentStep(
+                      agentKind === "ra2a" && agentStep === 1 ? 3 : ((agentStep + 1) as AgentSetupStep),
+                    )
+                  }
                 >
                   <span>{t("下一步")}</span>
                   <Icon name="arrow-right" size={16} />
@@ -534,7 +726,9 @@ export function AgentSetupDialog({
                 {t("完成")}
               </Button>
             ) : (
-              local.enabled && <span ref={setLaunchSlot} className="agent-launch-slot" />
+              local.enabled && agentKind === "local" && (
+                <span ref={setLaunchSlot} className="agent-launch-slot" />
+              )
             )}
           </div>
         </footer>

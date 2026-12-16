@@ -2151,11 +2151,11 @@ export function App({
     return `${origin}/#${currentRoomId}`;
   }
 
-  async function copyCommand() {
+  async function copyCommand(command?: string) {
     if (!meta) return;
     setCopyError(undefined);
     try {
-      await copyTextToClipboard(selectedAgentCommand);
+      await copyTextToClipboard(command ?? selectedAgentCommand);
       setCommandCopied(true);
       setAgentConnected(true);
       window.setTimeout(() => setCommandCopied(false), 1500);
@@ -3974,6 +3974,7 @@ export function App({
           takenAgentNames={takenAgentNames}
           username={username}
           lanBlocked={lanBlocked}
+          roomId={currentRoomId}
         />
       )}
 
