@@ -521,7 +521,14 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
         const list = [...tasks.values()]
           .filter((entry) => entry.peerId === peerId)
           .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-          .slice(0, limit);
+          .slice(0, limit)
+          .map((entry) => ({
+            ...entry,
+            // 协议层自动重试次数：来自 outbox 行，详情里显示「自动重试 N 次」。
+            attempts: entry.msgId
+              ? ((store.getOutbox(entry.msgId) as { attempts?: number } | undefined)?.attempts ?? 0)
+              : 0,
+          }));
         respond(200, list);
         return;
       }

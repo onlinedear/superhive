@@ -110,7 +110,8 @@ C. 失败卡片
   - 需确认：chloe 已经接过任务，但没有给出结果。v1 按钮：重新发起。
   - 不可继续：chloe 拒绝了这次连接（鉴权失败）。v1 按钮：检查设置（跳到设置 → 连接器）。
 - 取消走房间消息：interim 右侧的「取消」会把 `@peer /cancel ra-xxxx` 填进输入框，发送后由连接器解析并调用 cancelTask（不引入浏览器控制凭据）。
-- 「重试（自动重发）」「查看详情」仍不在 v1。
+- 「查看详情」打开任务详情弹层：展示六步时间线与元信息（任务短码、消息短码、方向、对端、追踪、错误码、自动重试次数），数据来自 `/ra2a-connector/peers/{id}/tasks`。
+- 「自动重试」是 RA2A 协议层行为（DeliveryLoop 按退避重试 outbox），界面只展示重试次数，不自动重发用户消息。
 - 失败卡片必须显示错误码（如 401、409、410），供排障。
 - final 底部显示「用时 {duration}」，来源是 ra2a.elapsedMs（连接器在发结果时写入）。
 
@@ -500,3 +501,8 @@ AC11 中英文案与第 6 节表格逐字一致。
 2. /status 新增 lastHeartbeatAt、heartbeatSupported，排障能看出判活依据。
 3. 调用详情时间线接上 /peers/{id}/tasks：按 alias 拉取并填充 sent/accepted/dispatched/processing/result/delivered 的真实时间；无数据保持「尚未」。
 4. 成员列表的副标题补上 RA2A（此前 provider 标签缺这一项，导致右侧只显示名字没有小标题）。
+
+### 2026-12-16（P3 修复，分支 fix/ra2a-p3）
+
+1. 「查看详情」：新增 RA2A 任务详情弹层（Esc/点遮罩关闭），渲染六步时间线，按 alias 从 `/peers/{id}/tasks` 拉时间与自动重试次数。
+2. 「自动重试」：沿用 RA2A 协议层退避重试；`/peers/{id}/tasks` 增加 attempts，详情显示「自动重试 N 次」；不自动重发用户消息。

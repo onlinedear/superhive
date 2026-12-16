@@ -89,7 +89,8 @@ import {
   mailPlainText,
 } from "./mail-notice";
 import { Pressable } from "./pressable";
-import { Ra2aFailureCard, Ra2aFinalMeta } from "./ra2a-message";
+import { Ra2aFailureCard, Ra2aFinalMeta, type Ra2aMeta } from "./ra2a-message";
+import { Ra2aDetailsDialog } from "./ra2a-timeline";
 import type { SeenTarget } from "./attention-alerts";
 import { useSeenOnScreen } from "./seen-on-screen";
 
@@ -974,6 +975,7 @@ function MessageItem({
   canViewWorkspace: boolean;
   openWorkspaceFor: (agent: string) => void;
 }) {
+  const [ra2aDetails, setRa2aDetails] = useState<Ra2aMeta | null>(null);
   const formatMessageTime = (iso: string) => messageTimeLabel(iso, timeOptions);
   const {
     highlightedMessageId,
@@ -1204,6 +1206,9 @@ function MessageItem({
       {...(shareMode || textSelect.selecting ? {} : longPress)}
       onContextMenu={openMessageMenu}
     >
+      {ra2aDetails ? (
+        <Ra2aDetailsDialog ra2a={ra2aDetails} onClose={() => setRa2aDetails(null)} />
+      ) : null}
       {grouped ? (
         <GroupedTime at={message.createdAt} options={timeOptions} />
       ) : mailKind ? (
@@ -1406,6 +1411,7 @@ function MessageItem({
                   ra2a={message.ra2a}
                   onRestart={onRestartRa2a ? () => onRestartRa2a(message) : undefined}
                   onSettings={onOpenRa2aSettings}
+                  onDetails={() => setRa2aDetails(message.ra2a!)}
                 />
               ) : message.kind === "mail" && !quoteState && bodyContent ? (
                 // 新邮件提醒里的发件人、主题、摘要来自外部：画成邮件卡片（拼不出卡片的旧提醒原样显示），

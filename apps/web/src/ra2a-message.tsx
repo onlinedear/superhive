@@ -84,12 +84,15 @@ export function Ra2aFailureCard({
   ra2a,
   onRestart,
   onSettings,
+  onDetails,
 }: {
   ra2a: Ra2aMeta;
   /** 用原消息重新发起一次任务（把 @peer 的正文放回输入框） */
   onRestart?: () => void;
   /** 打开「设置 → 连接器」检查凭据与状态 */
   onSettings?: () => void;
+  /** 打开任务时间线详情 */
+  onDetails?: () => void;
 }) {
   const kind = ra2aFailureKind(ra2a);
   const action = kind === "unsafe" ? onSettings : onRestart;
@@ -100,11 +103,18 @@ export function Ra2aFailureCard({
         <span className="ra2a-failure-title">{ra2aFailureTitle(ra2a)}</span>
         <span className="ra2a-failure-code">{ra2aFailureCode(ra2a)}</span>
       </div>
-      {action ? (
+      {action || onDetails ? (
         <div className="ra2a-failure-actions">
-          <Button size="sm" onClick={action}>
-            {kind === "unsafe" ? t("检查设置") : t("重新发起")}
-          </Button>
+          {onDetails ? (
+            <Button size="sm" variant="ghost" onClick={onDetails}>
+              {t("查看详情")}
+            </Button>
+          ) : null}
+          {action ? (
+            <Button size="sm" onClick={action}>
+              {kind === "unsafe" ? t("检查设置") : t("重新发起")}
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </div>

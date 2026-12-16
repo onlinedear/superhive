@@ -61,6 +61,7 @@ export function Ra2aTaskTimeline({
   const [remote, setRemote] = useState<{
     timestamps: Partial<Record<Ra2aStepKey, string>>;
     msgId?: string;
+    attempts?: number;
   } | null>(null);
   const alias = ra2a.alias;
   useEffect(() => {
@@ -75,6 +76,7 @@ export function Ra2aTaskTimeline({
         const list = (await res.json()) as Array<{
           alias: string;
           msgId?: string | null;
+          attempts?: number;
           sentAt?: string;
           acceptedAt?: string | null;
           dispatchedAt?: string | null;
@@ -95,6 +97,7 @@ export function Ra2aTaskTimeline({
             delivered: time(hit.resultAt),
           },
           msgId: hit.msgId ? hit.msgId.slice(0, 8) : undefined,
+          attempts: hit.attempts ?? 0,
         });
       } catch {
         /* 连接器未部署/读不到：保持「尚未」，不报错 */
@@ -149,6 +152,12 @@ export function Ra2aTaskTimeline({
             <dd className="ra2a-timeline-mono">{ra2a.errorCode}</dd>
           </div>
         ) : null}
+        {remote?.attempts ? (
+          <div>
+            <dt>{t("自动重试")}</dt>
+            <dd>{t("{0} 次", { 0: remote.attempts })}</dd>
+          </div>
+        ) : null}
       </dl>
       <ol className="ra2a-timeline-steps">
         {steps.map((step, index) => {
@@ -169,5 +178,41 @@ export function Ra2aTaskTimeline({
         })}
       </ol>
     </section>
+  );
+}
+
+/** 失败卡片的「查看详情」弹层：只渲染时间线，不依赖 invocations。 */
+export function Ra2aDetailsDialog({
+  ra2a,
+  onClose,
+}: {
+  ra2a: Ra2aMeta;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div
+      className="ra2a-details-overlay"
+      role="presentation"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="ra2a-details-dialog" role="dialog" aria-modal="true">
+        <header className="ra2a-details-head">
+          <strong>{t("RA2A 任务详情")}</strong>
+          <button type="button" className="ra2a-details-close" onClick={onClose}>
+            {t("关闭")}
+          </button>
+        </header>
+        <Ra2aTaskTimeline ra2a={ra2a} />
+      </div>
+    </div>
   );
 }
