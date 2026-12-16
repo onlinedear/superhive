@@ -62,7 +62,7 @@ xlsx 兜底（离线环境常见）：
 - health: 0.9.7，active
 - heartbeat: supported=true，lastHeartbeatAt 正常刷新
 - 任务「pong」：e2e p95 5338ms（含模型），protocol protoP95 35ms（旧版 276ms）
-- tasks: acceptedAt 与 resultAt 均有值，traceId 仍为 null
+- tasks: acceptedAt 与 resultAt 均有值；traceId 由连接器生成（tr-uuid）并写回 outbox envelope，三处一致
 
 ## 5. 回滚
 

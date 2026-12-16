@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, readFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
@@ -196,6 +197,19 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
   // 真实存活证据：只有真的收到对端的 ACK / 结果 / 入站消息才更新时间，不用假的 online。
   let lastContactAt: number | null = null;
   let lastError: string | null = null;
+  // core 0.1.0 的 send() 不生成 traceId；我们自己生成并写回 outbox 的 envelope，
+  // 这样对端与结果链路拿到的都是同一条 trace。
+  let traceDb: DatabaseSync | undefined;
+  const stampTrace = (msgId: string, traceId: string): void => {
+    try {
+      traceDb ??= new DatabaseSync(storePath);
+      traceDb
+        .prepare("UPDATE ra2a_outbox SET envelope = json_set(envelope, '$.traceId', ?) WHERE msg_id = ?")
+        .run(traceId, msgId);
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+    }
+  };
   // 真实心跳：每 30s 探一次对端 /.well-known/ra2a；对端不支持时退回“最近接触时间”。
   let lastHeartbeatAt: number | null = null;
   let heartbeatSupported = true;
@@ -295,8 +309,8 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
             payload: { text },
             contextId,
           });
-          const traceId =
-            (store.getOutbox(sent.msgId) as { traceId?: string } | undefined)?.traceId ?? null;
+          const traceId = `tr-${randomUUID()}`;
+          stampTrace(sent.msgId, traceId);
           recordTask(sent.alias, { state: "sent", msgId: sent.msgId, traceId });
           // 立即跑一次 outbound pass，不等 1 秒轮询：协议层 p95 才有机会进 100ms。
           void loop.outboundPass();
@@ -404,7 +418,12 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
       lastError = null;
       const text = extractTextFromPayload(msg.payload);
       const alias = msg.envelope.replyTo;
-      if (alias) recordTask(alias, { state: "dispatched", msgId: msg.envelope.msgId });
+      if (alias)
+        recordTask(alias, {
+          state: "dispatched",
+          msgId: msg.envelope.msgId,
+          traceId: msg.envelope.traceId ?? null,
+        });
       void client
         .sendMessage({
           content: `[外部 ${opts.peer}] ${text}`,
@@ -590,6 +609,7 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
   const shutdown = async () => {
     loop.stop();
     if (heartbeatTimer) clearInterval(heartbeatTimer);
+    traceDb?.close();
     client.stop?.();
     await new Promise<void>((resolve) => httpServer.close(() => resolve()));
     process.exit(0);

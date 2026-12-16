@@ -506,3 +506,9 @@ AC11 中英文案与第 6 节表格逐字一致。
 
 1. 「查看详情」：新增 RA2A 任务详情弹层（Esc/点遮罩关闭），渲染六步时间线，按 alias 从 `/peers/{id}/tasks` 拉时间与自动重试次数。
 2. 「自动重试」：沿用 RA2A 协议层退避重试；`/peers/{id}/tasks` 增加 attempts，详情显示「自动重试 N 次」；不自动重发用户消息。
+
+### 2026-12-16（P4 修复，分支 feat/ra2a-connector）
+
+1. traceId 自己生成：每次 send 生成 tr-<uuid>，直接写回 outbox 的 envelope（core 0.1.0 的 send 不生成），对端与结果链路同一条 trace。
+2. 任务表与 final 消息 meta 都带 traceId；入站消息读取 envelope.traceId 记进任务。
+3. 实测：tr-88e8ca79… 在 outbox envelope、/tasks 与 final meta 三处一致。
