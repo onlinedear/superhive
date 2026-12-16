@@ -8,6 +8,7 @@ import {
   agentAccessOptions,
   AgentSetupStep,
   ra2aConnectorCommand,
+  ra2aPeerCommand,
   type AgentAccessMode,
 } from "./agent-setup";
 import { agentNameFor, type SelectableAgentProvider } from "./agent-name";
@@ -513,8 +514,9 @@ export function AgentSetupDialog({
               // RA2A 对端分支：生成一条完整 bash 脚本（写 token 文件 + 启动连接器），
               // 复用同一个「复制命令」按钮，不走 LocalLaunch，也没有权限说明
               if (agentKind === "ra2a") {
-                const command = ra2aConnectorCommand({
-                  server: meta?.httpUrl ?? base,
+                const server = meta?.httpUrl ?? base;
+                const connectorCommand = ra2aConnectorCommand({
+                  server,
                   joinToken: meta?.joinToken,
                   roomId: roomId ?? meta?.roomId ?? "",
                   peer: ra2aPeer.trim(),
@@ -522,15 +524,22 @@ export function AgentSetupDialog({
                   token: ra2aToken,
                   port: ra2aPort.trim() || "8090",
                 });
-                return (
-                  <div className="command">
+                const peerCommand = ra2aPeerCommand({
+                  peer: ra2aPeer.trim(),
+                  url: ra2aUrl.trim(),
+                  token: ra2aToken,
+                  port: ra2aPort.trim() || "8090",
+                  server,
+                });
+                const renderCommand = (title: string, command: string) => (
+                  <div className="command ra2a-command">
                     <div className="command-heading">
                       <span className="terminal-dots" aria-hidden="true">
                         <i />
                         <i />
                         <i />
                       </span>
-                      <small>{t("终端")}</small>
+                      <small>{title}</small>
                     </div>
                     <code>{command}</code>
                     <Button
@@ -544,6 +553,12 @@ export function AgentSetupDialog({
                       <span>{commandCopied ? t("已复制到剪贴板") : t("复制命令")}</span>
                     </Button>
                   </div>
+                );
+                return (
+                  <>
+                    {renderCommand(t("SuperHive 侧：贴到 SuperHive 服务器跑"), connectorCommand)}
+                    {renderCommand(t("对端侧：发给对端 agent 的机器跑"), peerCommand)}
+                  </>
                 );
               }
               // 复制命令这一整段：本机模式下折叠为"或复制命令"，否则直接展示

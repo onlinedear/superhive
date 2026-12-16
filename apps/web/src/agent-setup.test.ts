@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guestAgentCommand, ra2aConnectorCommand } from "./agent-setup";
+import { guestAgentCommand, ra2aConnectorCommand, ra2aPeerCommand } from "./agent-setup";
 
 const base =
   "npx --yes superhive@latest join --server http://10.0.0.2:8787 --room kx001 --name caibao-claude --token abc";
@@ -51,5 +51,28 @@ describe("ra2aConnectorCommand", () => {
         port: "8090",
       }),
     ).toContain("--token <JOIN_TOKEN>");
+  });
+});
+
+describe("ra2aPeerCommand", () => {
+  it("内联通用 peer 脚本 + 装依赖 + 用环境变量启动", () => {
+    const cmd = ra2aPeerCommand({
+      peer: "odin",
+      url: "http://10.0.0.9:8091/ra2a/v1",
+      token: "s3cret",
+      port: "8090",
+      server: "https://rooter.park.mcd.ai",
+    });
+    expect(cmd).toContain(
+      "npm i --registry=https://nexus.mcd.com.cn/repository/npm-a2a-group/ @ra2a/core@0.1.0 @ra2a/adapter-sdk@0.1.0",
+    );
+    expect(cmd).toContain("cat > peer.mjs <<'PEER_EOF'");
+    expect(cmd).toContain("SELF_PEER_ID='odin'");
+    expect(cmd).toContain("CONNECTOR_SELF_ID='hive-odin'");
+    expect(cmd).toContain("CONNECTOR_URL='http://rooter.park.mcd.ai:8090/ra2a/v1'");
+    expect(cmd).toContain("SHARED_TOKEN='s3cret'");
+    expect(cmd).toContain("INGRESS_PORT='8091'");
+    expect(cmd).toContain("LLM_ENDPOINT='<your-llm-endpoint");
+    expect(cmd).toContain("node peer.mjs");
   });
 });

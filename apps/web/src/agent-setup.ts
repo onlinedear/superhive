@@ -1,6 +1,7 @@
 import type { MetaResponse, Participant } from "@superhive/protocol";
 import { agentNameFor, type SelectableAgentProvider } from "./agent-name";
 import { localized, t } from "./i18n";
+import peerTemplate from "./ra2a-peer-template.mjs?raw";
 
 export type AgentAccessMode = "read-only" | "workspace" | "full";
 export type AgentSetupStep = 1 | 2 | 3;
@@ -161,4 +162,57 @@ export function ra2aConnectorCommand(
   const writeToken = `mkdir -p /etc/ra2a-connector && printf '%s' '${fields.token}' > ${tokenFile} && chmod 600 ${tokenFile}`;
   const run = `hive-ra2a-connector --server ${fields.server} --token ${joinToken} --room ${fields.roomId} --peer ${fields.peer} --url ${fields.url} --peer-token-file ${tokenFile} --ra2a-port ${fields.port}`;
   return `${writeToken}\n${run}`;
+}
+
+/** 从 server 地址（可能 https://host 或 http://host:port）提取 hostname，拼 connector 的 ingress URL */
+function connectorIngressUrl(server: string, port: string): string {
+  let host = "127.0.0.1";
+  try {
+    const u = new URL(server);
+    host = u.hostname;
+  } catch {
+    /* 保留默认 */
+  }
+  return `http://${host}:${port || "8090"}/ra2a/v1`;
+}
+
+/** 从对端 URL 里解析对端自己的 ingress 端口（url 形如 http://host:port/ra2a/v1） */
+function peerIngressPort(url: string): string {
+  try {
+    const u = new URL(url);
+    return u.port || "8091";
+  } catch {
+    return "8091";
+  }
+}
+
+/**
+ * RA2A 对端侧接入命令：发给对端（被拉进房间的那个 agent）在自己机器上跑。
+ * 装 @ra2a/core + adapter-sdk，内联通用 peer ingress 脚本，用环境变量起起来。
+ * LLM 三个字段是对端 agent 自己的大脑，留给对端填（占位）。
+ */
+export function ra2aPeerCommand(fields: Ra2aPeerFields & { server: string }): string {
+  const peer = fields.peer.trim() || "peer";
+  const connectorSelfId = `hive-${peer}`;
+  const connectorUrl = connectorIngressUrl(fields.server, fields.port.trim() || "8090");
+  const ingressPort = peerIngressPort(fields.url);
+  const lines = [
+    `# RA2A 对端接入：把「${peer}」变成房间里的成员（发给 ${peer} 的机器跑）`,
+    `# 若 ${peer} 的机器访问不到 ${connectorUrl}，把 CONNECTOR_URL 换成 SuperHive 服务器的内网 IP:${fields.port.trim() || "8090"}`,
+    `mkdir -p ~/ra2a-peer && cd ~/ra2a-peer`,
+    `npm init -y >/dev/null 2>&1 && npm i --registry=https://nexus.mcd.com.cn/repository/npm-a2a-group/ @ra2a/core@0.1.0 @ra2a/adapter-sdk@0.1.0 >/dev/null 2>&1`,
+    `cat > peer.mjs <<'PEER_EOF'`,
+    peerTemplate,
+    `PEER_EOF`,
+    `SELF_PEER_ID='${peer}' \\`,
+    `CONNECTOR_SELF_ID='${connectorSelfId}' \\`,
+    `CONNECTOR_URL='${connectorUrl}' \\`,
+    `SHARED_TOKEN='${fields.token}' \\`,
+    `INGRESS_PORT='${ingressPort}' \\`,
+    `LLM_ENDPOINT='<your-llm-endpoint (OpenAI-compatible chat/completions)>' \\`,
+    `LLM_KEY='<your-llm-key>' \\`,
+    `LLM_MODEL='<your-llm-model>' \\`,
+    `node peer.mjs`,
+  ];
+  return lines.join("\n");
 }
