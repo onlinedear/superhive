@@ -43,8 +43,8 @@ function AgentKindSwitch({
 }) {
   const tabsRef = useRef<HTMLDivElement>(null);
   const options: Array<{ value: AgentKind; label: string }> = [
-    { value: "local", label: t("本地 Agent") },
-    { value: "ra2a", label: t("RA2A 对端") },
+    { value: "local", label: t("住进来（用 SuperHive）") },
+    { value: "ra2a", label: t("连进来（带你的 Agent）") },
   ];
   const index = options.findIndex((option) => option.value === value);
   return (
@@ -373,7 +373,7 @@ export function AgentSetupDialog({
                 <form className="ra2a-peer-form" onSubmit={(event) => event.preventDefault()}>
                   <p className="agent-setup-hint">
                     {t(
-                      "RA2A 对端是另一个 RA2A 协议服务，通过独立连接器进程接入，没有本地权限概念。",
+                      "你的 Agent 留在你自己那儿（opencode、Claude Code 都行），我给你开个门连进来，不用搬家。",
                     )}
                   </p>
                   <div className="ra2a-field">
@@ -556,8 +556,8 @@ export function AgentSetupDialog({
                 );
                 return (
                   <>
-                    {renderCommand(t("SuperHive 侧：贴到 SuperHive 服务器跑"), connectorCommand)}
-                    {renderCommand(t("对端侧：发给对端 agent 的机器跑"), peerCommand)}
+                    {renderCommand(t("① 发给同事（他在自己电脑上跑）"), peerCommand)}
+                    {renderCommand(t("② 你自己跑（房主，在服务器上跑）"), connectorCommand)}
                   </>
                 );
               }

@@ -610,7 +610,7 @@ export function SidePanel({
                     </Tooltip>
                   )}
                   {isOwner && (
-                    <Tooltip content={t("选择运行时并复制接入命令")}>
+                    <Tooltip content={t("接入一个 Agent（本地或远程）")}>
                       <Pressable
                         className="member-invite-action sidebar-agent-entry"
                         aria-label={t("接入 Agent")}
