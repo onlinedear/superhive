@@ -38,6 +38,7 @@ type Ra2aConnectorOptions = {
   peerToken: string;
   ra2aPort: number;
   timeoutSec: number;
+  direction: "in" | "out" | "duplex";
 };
 
 function parseArgs(argv: string[]): Ra2aConnectorOptions {
@@ -54,6 +55,7 @@ function parseArgs(argv: string[]): Ra2aConnectorOptions {
   const tokenFile = get("peer-token-file") ?? get("token-file");
   const ra2aPortRaw = get("ra2a-port");
   const timeoutRaw = get("timeout");
+  const directionRaw = get("direction");
   if (!serverUrl || !token || !roomId || !peer || !url) {
     throw new Error(
       "缺少参数：--server --token --room --peer --url 都是必填（--peer-token-file 或 --token-file 二选一）",
@@ -70,6 +72,10 @@ function parseArgs(argv: string[]): Ra2aConnectorOptions {
     peerToken,
     ra2aPort: ra2aPortRaw ? Number.parseInt(ra2aPortRaw, 10) || 0 : 0,
     timeoutSec: timeoutRaw ? Number.parseInt(timeoutRaw, 10) || 600 : 600,
+    direction:
+      directionRaw === "in" || directionRaw === "out" || directionRaw === "duplex"
+        ? directionRaw
+        : "duplex",
   };
 }
 
@@ -95,6 +101,10 @@ type TaskTimelineEntry = {
   state: Ra2aTaskState;
   sentAt: string;
   updatedAt: string;
+  acceptedAt: string | null;
+  dispatchedAt: string | null;
+  processingAt: string | null;
+  resultAt: string | null;
   errorCode: string | null;
   traceId: string | null;
   msgId: string | null;
@@ -157,6 +167,10 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
       state: prev?.state ?? "sent",
       sentAt: prev?.sentAt ?? nowIso,
       updatedAt: nowIso,
+      acceptedAt: prev?.acceptedAt ?? null,
+      dispatchedAt: prev?.dispatchedAt ?? null,
+      processingAt: prev?.processingAt ?? null,
+      resultAt: prev?.resultAt ?? null,
       errorCode: prev?.errorCode ?? null,
       traceId: prev?.traceId ?? null,
       msgId: prev?.msgId ?? null,
@@ -165,10 +179,15 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
   };
 
   const pending = new Map<string, { resolve: (ok: boolean) => void; timer: NodeJS.Timeout }>();
+  // 真实存活证据：只有真的收到对端的 ACK / 结果 / 入站消息才更新时间，不用假的 online。
+  let lastContactAt: number | null = null;
+  let lastError: string | null = null;
   // 出站任务的 202 探测轮询（毫秒精度测协议层延迟），结果到了就清掉
   const protoTimers = new Map<string, NodeJS.Timeout>();
   engine.setResultArrivedCallback((alias, _taskId, _peerId, outcome) => {
     const prev = tasks.get(alias);
+    lastContactAt = Date.now();
+    lastError = null;
     if (prev) {
       latencies.push(Date.now() - Date.parse(prev.sentAt));
     }
@@ -178,7 +197,10 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
       clearInterval(probe);
       protoTimers.delete(alias);
     }
-    recordTask(alias, { state: outcome === "failure" ? "failed" : "result" });
+    recordTask(alias, {
+      state: outcome === "failure" ? "failed" : "result",
+      resultAt: new Date().toISOString(),
+    });
     const waiter = pending.get(alias);
     if (waiter) {
       pending.delete(alias);
@@ -204,7 +226,9 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
             payload: { text },
             contextId,
           });
-          recordTask(sent.alias, { state: "sent", msgId: sent.msgId });
+          const traceId =
+            (store.getOutbox(sent.msgId) as { traceId?: string } | undefined)?.traceId ?? null;
+          recordTask(sent.alias, { state: "sent", msgId: sent.msgId, traceId });
           // 协议层延迟探测：短间隔轮询 outbox 状态，acked 时记录毫秒精度耗时（剥掉对端推理）
           const protoProbe = setInterval(() => {
             const ob = store.getOutbox(sent.msgId);
@@ -212,6 +236,8 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
               clearInterval(protoProbe);
               protoTimers.delete(sent.alias);
               protoLatencies.push(Date.now() - sentMs);
+              lastContactAt = Date.now();
+              recordTask(sent.alias, { acceptedAt: new Date().toISOString() });
             }
           }, 30);
           protoTimers.set(sent.alias, protoProbe);
@@ -220,7 +246,13 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
             content: `已转交给 ${opts.peer}（任务 ${shortAlias(sent.alias)}，最多等 ${timeoutMin} 分钟）`,
             clientMessageId: randomUUID(),
             parentMessageId: message.id,
-            ra2a: { peer: opts.peer, direction: "out", alias: sent.alias, state: "sent" },
+            ra2a: {
+              peer: opts.peer,
+              direction: "out",
+              alias: sent.alias,
+              state: "sent",
+              timeoutSec: opts.timeoutSec,
+            },
           });
           // 等结果（对端回写到本进程 ingress）
           const ok = await new Promise<boolean>((resolve) => {
@@ -249,7 +281,20 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
             ra2a: { peer: opts.peer, direction: "out", alias: sent.alias, state: "result" },
           });
         } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          lastError = reason;
           console.error(`[ra2a-connector] 出站失败:`, error);
+          // 失败必须让房间里看见：只写日志的话，用户永远不知道任务没送出去。
+          if (client) {
+            await client
+              .sendMessage({
+                content: `${opts.peer} 没有接住这次任务：${reason}`,
+                clientMessageId: randomUUID(),
+                parentMessageId: message.id,
+                ra2a: { peer: opts.peer, direction: "out", state: "failed" },
+              })
+              .catch(() => {});
+          }
         }
       })();
     },
@@ -273,6 +318,8 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
     // 入站：对端主动发消息 → 发到房间，带来源前缀 + ra2a.direction=in
     async dispatch(msg: InboundMessage, hooks: HandlerHooks) {
       hooks.onDispatched(msg.envelope.msgId, `inbound-${Date.now()}`);
+      lastContactAt = Date.now();
+      lastError = null;
       const text = extractTextFromPayload(msg.payload);
       const alias = msg.envelope.replyTo;
       if (alias) recordTask(alias, { state: "dispatched", msgId: msg.envelope.msgId });
@@ -330,15 +377,27 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
       }
       // 只读状态接口（nginx 反代 /ra2a-connector/status → 这里）：匿名 GET，返回连接器 + peer 状态
       if (route === "/status" && req.method === "GET") {
+        const stats = store.stats();
+        const contactAgeSec =
+          lastContactAt === null ? null : Math.max(0, Math.round((Date.now() - lastContactAt) / 1000));
+        // 没有真实接触过就显示 unknown；30/90 秒的阈值留不住“刚从没联系过”的诚实。
+        const peerState =
+          contactAgeSec === null
+            ? "unknown"
+            : contactAgeSec < 90
+              ? "online"
+              : contactAgeSec < 600
+                ? "degraded"
+                : "offline";
         respond(200, {
           connector: { state: "running", version: "0.1.0", uptimeSec: Math.floor(process.uptime()) },
           peers: [
             {
               id: opts.peer,
               name: opts.peer,
-              state: "online",
-              direction: "duplex",
-              queue: 0,
+              state: peerState,
+              direction: opts.direction,
+              queue: stats.outboxQueued,
               p95Ms: p95(latencies),
               avgMs: latencies.length
                 ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length)
@@ -348,8 +407,10 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
               protoAvgMs: protoLatencies.length
                 ? Math.round(protoLatencies.reduce((a, b) => a + b, 0) / protoLatencies.length)
                 : 0,
-              drops: 0,
-              lastError: null,
+              drops: stats.outboxFailed,
+              lastError,
+              lastContactAt: lastContactAt === null ? null : new Date(lastContactAt).toISOString(),
+              lastContactAgeSec: contactAgeSec,
             },
           ],
           limits: { queueMax: 1000, ratePerMin: 20, timeoutSec: opts.timeoutSec },

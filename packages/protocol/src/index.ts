@@ -429,6 +429,8 @@ export const ra2aMessageMetaSchema = z
     state: ra2aStateSchema.optional(),
     /** 错误码（401/409/410/404…） */
     errorCode: z.string().trim().min(1).max(64).optional(),
+    /** interim 用：这次任务最多等多少秒；界面据此本地化「最多等 N 分钟」 */
+    timeoutSec: z.number().int().min(1).max(86_400).optional(),
   })
   .strict();
 

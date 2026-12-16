@@ -202,6 +202,7 @@ export function MessageList({
   localAgentFor,
   openAgentTerminal,
   openProxySettings,
+  onOpenRa2aSettings,
   canViewWorkspace,
   openWorkspaceFor,
   seenTargets = noSeenTargets,
@@ -255,6 +256,8 @@ export function MessageList({
   openAgentTerminal: (agent: LocalAgent) => Promise<void>;
   /** 设置 → 这台电脑 → 网络代理：本机 Agent 连不上模型服务时的入口 */
   openProxySettings?: (() => void) | undefined;
+  /** 设置 → 连接器 → RA2A：RA2A 失败卡片的入口 */
+  onOpenRa2aSettings?: (() => void) | undefined;
   canViewWorkspace: boolean;
   openWorkspaceFor: (agent: string) => void;
   /** 当前房间里还没看过的完成类提醒的结果：露出大半、停够时间才算看过（见 seen-on-screen.ts） */
@@ -588,7 +591,15 @@ export function MessageList({
             data-message-id={message.id}
           >
             <Icon name={message.ra2a ? "send" : "users"} size={13} />
-            <span>{message.content}</span>
+            <span>
+              {message.ra2a?.state === "sent"
+                ? t("已转交给 {peer}（任务 {alias}，最多等 {minutes} 分钟）", {
+                    peer: message.ra2a.peer,
+                    alias: `ra-${(message.ra2a.alias ?? "").replace(/^a-/, "").slice(0, 4)}`,
+                    minutes: Math.max(1, Math.round((message.ra2a.timeoutSec ?? 600) / 60)),
+                  })
+                : message.content}
+            </span>
             {message.ra2a?.alias ? <span className="ra2a-interim-alias">{`ra-${message.ra2a.alias.replace(/^a-/, "").slice(0, 4)}`}</span> : null}
             <MessageTime at={message.createdAt} options={timeOptions} />
           </div>
@@ -638,6 +649,8 @@ export function MessageList({
             localAgentFor={localAgentFor}
             openAgentTerminal={openAgentTerminal}
             openProxySettings={openProxySettings}
+            onRestartRa2a={restartRa2a}
+            onOpenRa2aSettings={onOpenRa2aSettings}
             canViewWorkspace={canViewWorkspace}
             openWorkspaceFor={openWorkspaceFor}
           />
@@ -646,6 +659,18 @@ export function MessageList({
         {cardsUnder.get(message.id)?.map(renderLiveCard)}
       </Fragment>
     );
+  };
+  // RA2A 失败卡片的「重新发起」：把失败消息对应的原消息正文放回输入框，
+  // 不自动重发——避免用户在没看清失败原因时被重复扣一次模型调用。
+  const restartRa2a = (failed: ChatMessage) => {
+    const peerName = failed.ra2a?.peer;
+    if (!peerName) return;
+    const original = messages.find((m) => m.id === failed.parentMessageId);
+    const body = (original?.content ?? "")
+      .replace(new RegExp(`@${peerName}\\b`, "g"), "")
+      .trim();
+    composer.setDraft(`@${peerName}${body ? ` ${body}` : ""}`);
+    composer.textareaRef.current?.focus();
   };
   const foldedTimeline = useMemo(() => foldTimeline(timeline), [timeline]);
   return (
@@ -876,6 +901,8 @@ function MessageItem({
   localAgentFor,
   openAgentTerminal,
   openProxySettings,
+  onRestartRa2a,
+  onOpenRa2aSettings,
   canViewWorkspace,
   openWorkspaceFor,
 }: {
@@ -927,6 +954,10 @@ function MessageItem({
   openAgentTerminal: (agent: LocalAgent) => Promise<void>;
   /** 设置 → 这台电脑 → 网络代理：本机 Agent 连不上模型服务时的入口 */
   openProxySettings?: (() => void) | undefined;
+  /** RA2A 失败卡片：用原消息重新发起 */
+  onRestartRa2a?: ((message: ChatMessage) => void) | undefined;
+  /** RA2A 失败卡片：打开连接器设置 */
+  onOpenRa2aSettings?: (() => void) | undefined;
   canViewWorkspace: boolean;
   openWorkspaceFor: (agent: string) => void;
 }) {
@@ -1358,7 +1389,11 @@ function MessageItem({
               {message.ra2a &&
               (message.ra2a.state === "failed" || message.ra2a.state === "timed_out") ? (
                 // RA2A 失败：按 errorCode 分三类卡片（transient / uncertain / unsafe），不渲染正文
-                <Ra2aFailureCard ra2a={message.ra2a} />
+                <Ra2aFailureCard
+                  ra2a={message.ra2a}
+                  onRestart={onRestartRa2a ? () => onRestartRa2a(message) : undefined}
+                  onSettings={onOpenRa2aSettings}
+                />
               ) : message.kind === "mail" && !quoteState && bodyContent ? (
                 // 新邮件提醒里的发件人、主题、摘要来自外部：画成邮件卡片（拼不出卡片的旧提醒原样显示），
                 // 都不当 Markdown 渲染，图片不加载（防跟踪像素）、链接不可点（防钓鱼）

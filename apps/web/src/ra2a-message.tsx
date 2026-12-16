@@ -67,8 +67,19 @@ export function Ra2aFinalMeta({ ra2a }: { ra2a: Ra2aMeta }) {
 }
 
 /** 失败卡片：三类标题 + 错误码 + 对应按钮（ui-spec 第 3.3.C / 第 6 节） */
-export function Ra2aFailureCard({ ra2a }: { ra2a: Ra2aMeta }) {
+export function Ra2aFailureCard({
+  ra2a,
+  onRestart,
+  onSettings,
+}: {
+  ra2a: Ra2aMeta;
+  /** 用原消息重新发起一次任务（把 @peer 的正文放回输入框） */
+  onRestart?: () => void;
+  /** 打开「设置 → 连接器」检查凭据与状态 */
+  onSettings?: () => void;
+}) {
   const kind = ra2aFailureKind(ra2a);
+  const action = kind === "unsafe" ? onSettings : onRestart;
   return (
     <div className={`ra2a-failure ra2a-failure-${kind}`} role="alert" aria-live="polite">
       <div className="ra2a-failure-head">
@@ -76,25 +87,13 @@ export function Ra2aFailureCard({ ra2a }: { ra2a: Ra2aMeta }) {
         <span className="ra2a-failure-title">{ra2aFailureTitle(ra2a)}</span>
         <span className="ra2a-failure-code">{ra2aFailureCode(ra2a)}</span>
       </div>
-      <div className="ra2a-failure-actions">
-        {kind === "transient" ? (
-          <>
-            <Button size="sm">{t("重试")}</Button>
-            <Button size="sm" variant="ghost">
-              {t("取消")}
-            </Button>
-          </>
-        ) : kind === "uncertain" ? (
-          <>
-            <Button size="sm" variant="ghost">
-              {t("查看详情")}
-            </Button>
-            <Button size="sm">{t("重新发起")}</Button>
-          </>
-        ) : (
-          <Button size="sm">{t("检查设置")}</Button>
-        )}
-      </div>
+      {action ? (
+        <div className="ra2a-failure-actions">
+          <Button size="sm" onClick={action}>
+            {kind === "unsafe" ? t("检查设置") : t("重新发起")}
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
