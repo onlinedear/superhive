@@ -136,7 +136,7 @@ import `Ra2aMemberBadge`，在 member-badges 容器里加 `<Ra2aMemberBadge part
 ## 六、已回退 / 无净改动的尝试（记录备忘，避免升级时困惑）
 
 - `apps/web/package.json` 的 `xlsx`：为绕过 SheetJS CDN 跨境超时曾临时降级 `^0.18.5`，后已还原为 tarball URL `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`。**当前无净改动**（git 里不出现）。
-- `apps/web/src/agent-name.ts` + `agent-setup.ts`：曾把 `"ra2a"` 加进 `SelectableAgentProvider` / `selectableAgentProviders` / label / description，因要连带改造 App.tsx 命令生成链路 + 分组 + 表单（接入对话框是完整工程），**已全部回退**。当前无净改动。「接入对话框（Ra2aPeerForm + 复制命令）」是下一批独立任务。
+- `apps/web/src/agent-name.ts` + `agent-setup.ts`：曾把 `"ra2a"` 加进 `SelectableAgentProvider` / `selectableAgentProviders` / label / description，因要连带改造 App.tsx 命令生成链路 + 分组 + 表单（接入对话框是完整工程），**已全部回退**。当前无净改动。「接入对话框（Ra2aPeerForm + 复制命令）」**后续已做完，见第八节**。
 
 ---
 
@@ -148,3 +148,50 @@ import `Ra2aMemberBadge`，在 member-badges 容器里加 `<Ra2aMemberBadge part
 4. web（第 15-21 条，含四个新建文件）。
 5. 依赖（第 1-3 条）+ `pnpm install`。
 6. 全量 `pnpm typecheck` + `pnpm --filter superhive test` + `apps/web vitest`。
+
+---
+
+## 八、snapshot 之后的增量改动（`0d5c738d` → HEAD，升级重放时**上下两半都要重放**）
+
+> 上面 1–21 条是「pre-upgrade snapshot」（`0d5c738d`）里的改动。之后我们又做了下面这些增量。升级上游后**两条清单一起重放**，别只重放上半部分。
+
+### A. 新建文件（6 个，直接复制进仓库）
+
+1. `apps/web/src/ra2a-peer-template.mjs` — 通用 custom-runtime peer ingress 模板（对端侧「一条命令自助接入」），vite `?raw` 内联进 `agent-setup.ts` 的 `ra2aPeerCommand`。
+2. `apps/web/src/ra2a-timeline.tsx` — RA2A 调用详情六步时间线（sent→accepted→dispatched→processing→result→delivered）+ `Ra2aDetailsDialog` 弹层（关闭按钮用 IconButton，不是裸 button）。
+3. `RA2A-DEPLOY-RUNBOOK.md` — 构建/部署/回滚 runbook（rsync 部署 + systemd 重启 + 验证）。
+4. `RA2A-PEER-ONBOARDING.md` — 对端接入指南（供另一个系统/同事的 agent 接入）。
+5. `RA2A-UI-SPEC.md` — RA2A 前端 UI 规格（状态机/字段/文案）。
+
+### B. 修改文件（按 diff 重放）
+
+**protocol / server：**
+6. `packages/protocol/src/index.ts` — `invocationSchema` 加 `kind: z.literal("ra2a").optional()`。
+7. `packages/superhive/src/hive-protocol.ts` — `Invocation` 类型加 `kind?`。
+8. `apps/server/src/database.ts` — invocations 表加 `kind` 列（DDL + 迁移 + mapInvocation + createInvocation）。
+
+**superhive 包：**
+9. `packages/superhive/src/ra2a-connector.ts` — 大改（约 330 行增量）：真实心跳（30s 探 `/.well-known/ra2a` + `lastHeartbeatAt`/`heartbeatSupported` + online<45s / degraded<120s + 401 记异常）、`/cancel` 取消（`engine.cancelTask`）、traceId 自生成并写回 outbox envelope（`stampTrace` + `DatabaseSync`）、TaskTimelineEntry 加 `acceptedAt/dispatchedAt/processingAt/resultAt` + `attempts`、`/status` 加 `p95Ms/avgMs/samples` + `protoP95Ms/protoAvgMs`（30ms 轮询 outbox acked）+ state 判定 + `queue/drops` 从 `store.stats()` 读、`/peers/{id}/(enable|disable|reconnect)` 显式 404、立即 `outboundPass`、出站失败发「没有接住」消息、shutdown 清理。
+
+**web 层：**
+10. `apps/web/src/agent-setup.ts` — 加 `ra2aConnectorCommand` / `ra2aPeerCommand` / `connectorIngressUrl` / `peerIngressPort`（对端命令生成）。
+11. `apps/web/src/agent-setup-dialog.tsx` — RA2A 分支：第 1 步分段切换（「住进来（用 SuperHive）/ 连进来（带你的 Agent）」）+ 表单（对端名/URL/共享令牌/ingress 端口）；第 3 步两段命令（「① 发给同事」+「② 你自己跑」）。提示文案通俗化。
+12. `apps/web/src/agent-setup.test.ts` — `ra2aPeerCommand` 单测。
+13. `apps/web/src/message-list.tsx` — ra2a interim / final / 失败卡片的渲染分支。
+14. `apps/web/src/ra2a-message.tsx` — final meta 增强（elapsedMs / traceId）+ 失败三类。
+15. `apps/web/src/invocation-details.tsx` — `kind === "ra2a"` 时替换 TraceStep 为 `Ra2aTaskTimeline`。
+16. `apps/web/src/invocations.tsx` — kind 列展示。
+17. `apps/web/src/ra2a-settings.tsx` + `remote-agent-settings-dialog.tsx` — RA2A 设置页 + 对端设置说明文案（「模型由对端管理」，不是旧版 Bridge）。
+18. `apps/web/src/App.tsx` + `room-workspace.tsx` — 接入对话框入口接线。
+19. `apps/web/src/side-panel.tsx` — 接入 Agent 悬停提示文案（「接入一个 Agent（本地或远程）」）。
+20. `apps/web/src/styles/ra2a.css` + `styles/dialogs.css` — 时间线 + 对话框样式。
+21. `apps/web/src/i18n/en.json` — RA2A key + 通俗化文案 + `{0} 次` 复数规则修复（`{0|time|times}`）。
+
+### C. 重放顺序（增量部分，接在第七节之后）
+
+1. protocol（第 6 条）→ build protocol。
+2. server（第 8 条）。
+3. superhive 包（第 9 条，ra2a-connector.ts）。
+4. web（第 1、2、10–21 条）。
+5. 文档（第 3–5 条，直接复制到仓库根）。
+6. `pnpm typecheck` + `pnpm --filter superhive test` + `apps/web vitest`。
