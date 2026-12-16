@@ -137,6 +137,8 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
   const tasks = new Map<string, TaskTimelineEntry>();
   // 端到端耗时样本（sent → result/failed），用于 /status 的 p95 指标
   const latencies: number[] = [];
+  // 协议层耗时样本（sent → 202 accepted，剥掉对端推理），用于 /status 的 proto 指标
+  const protoLatencies: number[] = [];
   const p95 = (values: number[]): number => {
     if (values.length === 0) return 0;
     const sorted = [...values].sort((a, b) => a - b);
@@ -163,9 +165,19 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
   };
 
   const pending = new Map<string, { resolve: (ok: boolean) => void; timer: NodeJS.Timeout }>();
+  // 出站任务的 202 探测轮询（毫秒精度测协议层延迟），结果到了就清掉
+  const protoTimers = new Map<string, NodeJS.Timeout>();
   engine.setResultArrivedCallback((alias, _taskId, _peerId, outcome) => {
     const prev = tasks.get(alias);
-    if (prev) latencies.push(Date.now() - Date.parse(prev.sentAt));
+    if (prev) {
+      latencies.push(Date.now() - Date.parse(prev.sentAt));
+    }
+    // 结果到了，停掉这个 alias 的 202 探测轮询（协议层耗时已在轮询里记录）
+    const probe = protoTimers.get(alias);
+    if (probe) {
+      clearInterval(probe);
+      protoTimers.delete(alias);
+    }
     recordTask(alias, { state: outcome === "failure" ? "failed" : "result" });
     const waiter = pending.get(alias);
     if (waiter) {
@@ -185,6 +197,7 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
         const contextId = `${message.roomId}-${message.id}`;
         const timeoutMin = Math.max(1, Math.round(opts.timeoutSec / 60));
         try {
+          const sentMs = Date.now();
           const sent = engine.send({
             peerId: opts.peer,
             method: "message/send",
@@ -192,6 +205,16 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
             contextId,
           });
           recordTask(sent.alias, { state: "sent", msgId: sent.msgId });
+          // 协议层延迟探测：短间隔轮询 outbox 状态，acked 时记录毫秒精度耗时（剥掉对端推理）
+          const protoProbe = setInterval(() => {
+            const ob = store.getOutbox(sent.msgId);
+            if (ob && ob.state === "acked") {
+              clearInterval(protoProbe);
+              protoTimers.delete(sent.alias);
+              protoLatencies.push(Date.now() - sentMs);
+            }
+          }, 30);
+          protoTimers.set(sent.alias, protoProbe);
           // interim：转交确认
           await client.sendMessage({
             content: `已转交给 ${opts.peer}（任务 ${shortAlias(sent.alias)}，最多等 ${timeoutMin} 分钟）`,
@@ -321,6 +344,10 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
                 ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length)
                 : 0,
               samples: latencies.length,
+              protoP95Ms: p95(protoLatencies),
+              protoAvgMs: protoLatencies.length
+                ? Math.round(protoLatencies.reduce((a, b) => a + b, 0) / protoLatencies.length)
+                : 0,
               drops: 0,
               lastError: null,
             },
