@@ -50,6 +50,14 @@ export function ra2aFailureCode(ra2a: Ra2aMeta): string {
 }
 
 /** final 消息底部的 meta 行（任务短码 · 来源 peer · 追踪 traceId） */
+function formatDuration(ms: number): string {
+  if (ms < 1000) return `${ms}ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  const minutes = Math.floor(ms / 60_000);
+  const seconds = Math.round((ms % 60_000) / 1000);
+  return `${minutes}m${seconds}s`;
+}
+
 export function Ra2aFinalMeta({ ra2a }: { ra2a: Ra2aMeta }) {
   return (
     <div className="ra2a-final-meta" role="note">
@@ -60,6 +68,11 @@ export function Ra2aFinalMeta({ ra2a }: { ra2a: Ra2aMeta }) {
       {ra2a.traceId ? (
         <span className="ra2a-final-meta-trace">
           {t("追踪 {traceId}", { traceId: ra2a.traceId })}
+        </span>
+      ) : null}
+      {typeof ra2a.elapsedMs === "number" ? (
+        <span className="ra2a-final-meta-duration">
+          {t("用时 {duration}", { duration: formatDuration(ra2a.elapsedMs) })}
         </span>
       ) : null}
     </div>

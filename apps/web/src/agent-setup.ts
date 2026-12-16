@@ -158,10 +158,12 @@ export function ra2aConnectorCommand(
   fields: Ra2aPeerFields & { server: string; joinToken: string | undefined; roomId: string },
 ): string {
   const tokenFile = `/etc/ra2a-connector/${fields.peer}.token`;
-  const joinToken = fields.joinToken?.trim() || "<JOIN_TOKEN>";
-  const writeToken = `mkdir -p /etc/ra2a-connector && printf '%s' '${fields.token}' > ${tokenFile} && chmod 600 ${tokenFile}`;
-  const run = `hive-ra2a-connector --server ${fields.server} --token ${joinToken} --room ${fields.roomId} --peer ${fields.peer} --url ${fields.url} --peer-token-file ${tokenFile} --ra2a-port ${fields.port}`;
-  return `${writeToken}\n${run}`;
+  const joinFile = "/etc/ra2a-connector/join.token";
+  // 两个 token 都用 read -s 交互输入写文件：不落 shell history，也不出现在 ps 里。
+  const writePeer = `read -r -s -p 'RA2A peer token: ' RA2A_PEER_TOKEN; printf '\\n'; mkdir -p /etc/ra2a-connector; printf '%s' "$RA2A_PEER_TOKEN" > ${tokenFile}; chmod 600 ${tokenFile}; unset RA2A_PEER_TOKEN`;
+  const writeJoin = `read -r -s -p 'Hive join token: ' HIVE_JOIN_TOKEN; printf '\\n'; printf '%s' "$HIVE_JOIN_TOKEN" > ${joinFile}; chmod 600 ${joinFile}; unset HIVE_JOIN_TOKEN`;
+  const run = `hive-ra2a-connector --server ${fields.server} --join-token-file ${joinFile} --room ${fields.roomId} --peer ${fields.peer} --url ${fields.url} --peer-token-file ${tokenFile} --ra2a-port ${fields.port}`;
+  return `${writePeer}\n${writeJoin}\n${run}`;
 }
 
 /** 从 server 地址（可能 https://host 或 http://host:port）提取 hostname，拼 connector 的 ingress URL */

@@ -48,7 +48,10 @@ function parseArgs(argv: string[]): Ra2aConnectorOptions {
     return argv[index + 1];
   };
   const serverUrl = get("server");
-  const token = get("token");
+  const joinTokenFile = get("join-token-file");
+  const token =
+    get("token") ??
+    (joinTokenFile ? readFileSync(joinTokenFile, "utf8").trim() : undefined);
   const roomId = get("room");
   const peer = get("peer") ?? get("name");
   const url = get("url");
@@ -58,7 +61,7 @@ function parseArgs(argv: string[]): Ra2aConnectorOptions {
   const directionRaw = get("direction");
   if (!serverUrl || !token || !roomId || !peer || !url) {
     throw new Error(
-      "缺少参数：--server --token --room --peer --url 都是必填（--peer-token-file 或 --token-file 二选一）",
+      "缺少参数：--server、--token（或 --join-token-file）、--room、--peer、--url 都是必填（--peer-token-file 或 --token-file 二选一）",
     );
   }
   const peerToken = tokenFile ? readFileSync(tokenFile, "utf8").trim() : undefined;
@@ -149,6 +152,13 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
   const latencies: number[] = [];
   // 协议层耗时样本（sent → 202 accepted，剥掉对端推理），用于 /status 的 proto 指标
   const protoLatencies: number[] = [];
+  // 只保留最近 500 个样本：指标是给人看的，不是账本，长跑不能无限涨。
+  const SAMPLE_CAP = 500;
+  const pushSample = (values: number[], value: number): void => {
+    values.push(value);
+    if (values.length > SAMPLE_CAP) values.splice(0, values.length - SAMPLE_CAP);
+  };
+  const TASK_CAP = 2000;
   const p95 = (values: number[]): number => {
     if (values.length === 0) return 0;
     const sorted = [...values].sort((a, b) => a - b);
@@ -176,6 +186,10 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
       msgId: prev?.msgId ?? null,
       ...patch,
     });
+    if (tasks.size > TASK_CAP) {
+      const oldest = tasks.keys().next().value;
+      if (oldest !== undefined) tasks.delete(oldest);
+    }
   };
 
   const pending = new Map<string, { resolve: (ok: boolean) => void; timer: NodeJS.Timeout }>();
@@ -189,7 +203,7 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
     lastContactAt = Date.now();
     lastError = null;
     if (prev) {
-      latencies.push(Date.now() - Date.parse(prev.sentAt));
+      pushSample(latencies, Date.now() - Date.parse(prev.sentAt));
     }
     // 结果到了，停掉这个 alias 的 202 探测轮询（协议层耗时已在轮询里记录）
     const probe = protoTimers.get(alias);
@@ -218,6 +232,28 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
         const text = extractText(message.content, opts.peer);
         const contextId = `${message.roomId}-${message.id}`;
         const timeoutMin = Math.max(1, Math.round(opts.timeoutSec / 60));
+        // 取消走房间里的普通消息（"@peer /cancel ra-xxxx"），不需要给浏览器控制凭据。
+        const cancelMatch = text.match(/^\/cancel\s+(ra-[a-z0-9]+)$/i);
+        if (cancelMatch) {
+          const short = (cancelMatch[1] ?? "").toLowerCase();
+          const full = [...tasks.keys()].find((key) => shortAlias(key) === short);
+          if (full) {
+            engine.cancelTask(full, "cancelled from room");
+            recordTask(full, { state: "cancelled" });
+          }
+          await client.sendMessage({
+            content: `已取消 ${short}（对端可能仍在处理）`,
+            clientMessageId: randomUUID(),
+            parentMessageId: message.id,
+            ra2a: {
+              peer: opts.peer,
+              direction: "out",
+              state: "cancelled",
+              ...(full ? { alias: full } : {}),
+            },
+          });
+          return;
+        }
         try {
           const sentMs = Date.now();
           const sent = engine.send({
@@ -229,13 +265,15 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
           const traceId =
             (store.getOutbox(sent.msgId) as { traceId?: string } | undefined)?.traceId ?? null;
           recordTask(sent.alias, { state: "sent", msgId: sent.msgId, traceId });
+          // 立即跑一次 outbound pass，不等 1 秒轮询：协议层 p95 才有机会进 100ms。
+          void loop.outboundPass();
           // 协议层延迟探测：短间隔轮询 outbox 状态，acked 时记录毫秒精度耗时（剥掉对端推理）
           const protoProbe = setInterval(() => {
             const ob = store.getOutbox(sent.msgId);
             if (ob && ob.state === "acked") {
               clearInterval(protoProbe);
               protoTimers.delete(sent.alias);
-              protoLatencies.push(Date.now() - sentMs);
+              pushSample(protoLatencies, Date.now() - sentMs);
               lastContactAt = Date.now();
               recordTask(sent.alias, { acceptedAt: new Date().toISOString() });
             }
@@ -278,7 +316,18 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
             content: body,
             clientMessageId: randomUUID(),
             parentMessageId: message.id,
-            ra2a: { peer: opts.peer, direction: "out", alias: sent.alias, state: "result" },
+            ra2a: {
+              peer: opts.peer,
+              direction: "out",
+              alias: sent.alias,
+              state: "result",
+              ...(tasks.get(sent.alias)?.traceId
+                ? { traceId: tasks.get(sent.alias)!.traceId! }
+                : {}),
+              ...(tasks.get(sent.alias)
+                ? { elapsedMs: Date.now() - Date.parse(tasks.get(sent.alias)!.sentAt) }
+                : {}),
+            },
           });
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error);
@@ -436,6 +485,18 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
         return;
       }
       const auth = authenticatePeer(req.headers, cfg.peers);
+      // 控制类路径不存在：显式 404 + 说明，别让调用方以为是 token 错了（401 会误导排障）。
+      if (
+        route === "/reload" ||
+        route === "/drain" ||
+        /^\/peers\/[^/]+\/(enable|disable|reconnect)$/.test(route)
+      ) {
+        respond(404, {
+          code: "control_via_cli",
+          message: "热插拔请用 systemctl / CLI；浏览器不保存控制凭据",
+        });
+        return;
+      }
       if (!("peerId" in auth)) {
         respond(401, { code: "invalid_peer_token" });
         return;

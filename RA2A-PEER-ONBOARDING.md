@@ -79,7 +79,8 @@ const cfg = normalizeConfig(
     selfPeerId: SELF,
     peers: { [CONNECTOR_SELF_ID]: { url: CONNECTOR_URL, token: SHARED_TOKEN } },
     storePath: process.env.STORE_PATH || "/tmp/ra2a-peer.sqlite",
-    ingressUrl: `http://0.0.0.0:${PORT}/ra2a/v1`,
+    // ingressUrl 必须是对端可达地址，不能写 0.0.0.0；用 PUBLIC_URL 传入
+    ingressUrl: process.env.PUBLIC_URL || `http://127.0.0.1:${PORT}/ra2a/v1`,
     ingressMode: "D",
   },
   process.env.STORE_DIR || "/tmp/ra2a-peer",
@@ -227,7 +228,7 @@ process.on("SIGTERM", async () => {
 
 ```bash
 SELF_PEER_ID=odin \
-CONNECTOR_URL=http://<SuperHive内网IP>:8090/ra2a/v1 \
+CONNECTOR_URL=https://rooter.park.mcd.ai/ra2a-connector/ra2a/v1 \
 SHARED_TOKEN=<shared-token> \
 INGRESS_PORT=8091 \
 node peer.mjs
@@ -236,7 +237,7 @@ node peer.mjs
 | 变量 | 含义 |
 |---|---|
 | `SELF_PEER_ID` | 你在这个房间里的名字（如 `odin`） |
-| `CONNECTOR_URL` | connector 的 ingress 地址（Steven 提供，内网 IP + 端口） |
+| `CONNECTOR_URL` | connector 的 ingress 地址：`https://rooter.park.mcd.ai/ra2a-connector/ra2a/v1` |
 | `SHARED_TOKEN` | 你和 connector 共用的密钥（Steven 提供，**两边必须一致**） |
 | `INGRESS_PORT` | 你自己的 ingress 端口 |
 
@@ -260,7 +261,7 @@ Steven 会起一个 `ra2a-connector@odin.service`，指向你的 ingress URL + s
 
 ## 6. 关键点（坑，务必看）
 
-1. **token 安全**：shared token 是凭据，别写进命令行（`ps` 会漏）。用 env 文件（`chmod 600`）传。
+1. **token 安全**：shared token 是凭据，别写进命令行（`ps` 会漏）；用 `read -s` 写进 0600 文件，再由 `--peer-token-file` 传入。
 2. **监听 `0.0.0.0`**：你的 ingress 要监听 `0.0.0.0`，让 connector（另一台机器）能访问。只有和 connector 同机时才用 `127.0.0.1`。
 3. **httpServer 回调写成 `async (req, res) => {...}`**：别用「同步回调 + `void(async)`」包裹，否则响应发不出去（Node 22/24 都复现，表现为 curl 连上但 0 字节直到超时）。
 4. **结果回写 = 你 `enqueueResult`，DeliveryLoop 推回 connector**：不是 connector 来 poll 你。所以 `DeliveryLoop` 必须 `start()`。

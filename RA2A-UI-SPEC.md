@@ -105,8 +105,10 @@ C. 失败卡片
   - 可重试：没能把任务交给 chloe（网络中断）。v1 按钮：重新发起（把原消息正文放回输入框）。
   - 需确认：chloe 已经接过任务，但没有给出结果。v1 按钮：重新发起。
   - 不可继续：chloe 拒绝了这次连接（鉴权失败）。v1 按钮：检查设置（跳到设置 → 连接器）。
-- v1 只提供上述两个真实动作；「重试（自动重发）」「取消」「查看详情」在 P1 补（当前没有 cancel 接口，宁可不显示，也不放死按钮）。
+- 取消走房间消息：interim 右侧的「取消」会把 `@peer /cancel ra-xxxx` 填进输入框，发送后由连接器解析并调用 cancelTask（不引入浏览器控制凭据）。
+- 「重试（自动重发）」「查看详情」仍不在 v1。
 - 失败卡片必须显示错误码（如 401、409、410），供排障。
+- final 底部显示「用时 {duration}」，来源是 ra2a.elapsedMs（连接器在发结果时写入）。
 
 禁止事项：
 - 不显示「正在输入…」这种无法验证的状态。
@@ -122,7 +124,7 @@ C. 失败卡片
 5. 结果（result）
 6. 已送达房间（delivered）
 
-展示字段：任务短码（ra-xxxx）、msgId 短码、方向、对端、traceId、错误码（如有）。
+展示字段：任务短码（ra-xxxx）、msgId 短码、方向、对端、traceId、用时（final 消息的 ra2a.elapsedMs）、错误码（如有）。
 时间点由 /peers/{id}/tasks 提供：sentAt / acceptedAt / dispatchedAt / processingAt / resultAt；
 出站任务目前没有 dispatch/process 回调，dispatchedAt 与 processingAt 可能为 null，界面要显示「尚未」。
 操作：复制短码、取消任务（若未终态）、在房间中定位（跳转到对应消息）。
@@ -400,7 +402,7 @@ AC5 禁用：@ 列表移除该 peer；在途任务仍可见；成员置灰带「
 AC6 连接器停止：所有 peer 变离线；3 次探测失败后停止请求。
 AC7 外部消息：带 RA2A 徽标与「[外部 …]」前缀；不能渲染成本地成员。
 AC8 循环守卫：外部来源消息不产生任何出站 interim。
-AC9 取消：P1 能力；v1 不显示取消按钮（没有 cancel 接口，不能用死按钮占位）。
+AC9 取消：interim 的「取消」按钮把 `@peer /cancel ra-xxxx` 放进输入框；连接器收到后调用 cancelTask，并回一条「已取消（对端可能仍在处理）」。
 AC10 无障碍：失败卡片被读屏播报；状态点有文字标签。
 AC11 中英文案与第 6 节表格逐字一致。
 
@@ -476,3 +478,13 @@ AC11 中英文案与第 6 节表格逐字一致。
 4. 出站异常不再只写日志：连接器会向房间发一条 failed 消息，界面显示失败卡片。
 5. interim 文案改为前端本地化（读取 ra2a.timeoutSec）；连接器仍发中文兜底正文，给不看网页的 Agent 读。
 6. ra2a meta 增加 timeoutSec（严格 schema，未知键仍拒绝）。
+
+### 2026-12-16（P1 修复，分支 fix/ra2a-p1）
+
+1. final 增加用时：ra2a.elapsedMs（协议 + 连接器 + 界面「用时 {duration}」）。
+2. 取消：interim 的「取消」预填 `@peer /cancel ra-xxxx`；连接器解析命令并 cancelTask，回「已取消（对端可能仍在处理）」。
+3. 控制类路径（/reload、/peers/{id}/disable…）改为显式 404 + control_via_cli，不再伪装成 401。
+4. 指标与任务内存有界：样本保留最近 500 条，任务表上限 2000 条（超限淘汰最旧）。
+5. 出站立即 flush：send 后调用 notifyOutbound，不再等 1 秒轮询，协议层延迟才有机会达预算。
+6. 接入命令不再含明文 token：两个 token 都用 read -s 写 0600 文件；连接器新增 --join-token-file。
+7. 文档更正：connector 的实际 ingress 是 /ra2a-connector/ra2a/v1；对端脚本的 ingressUrl 必须是可达地址（PUBLIC_URL），不能写 0.0.0.0。

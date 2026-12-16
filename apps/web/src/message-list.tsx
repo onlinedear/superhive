@@ -601,6 +601,19 @@ export function MessageList({
                 : message.content}
             </span>
             {message.ra2a?.alias ? <span className="ra2a-interim-alias">{`ra-${message.ra2a.alias.replace(/^a-/, "").slice(0, 4)}`}</span> : null}
+            {message.ra2a?.state === "sent" && message.ra2a.alias ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  const short = `ra-${message.ra2a!.alias!.replace(/^a-/, "").slice(0, 4)}`;
+                  composer.setDraft(`@${message.ra2a!.peer} /cancel ${short}`);
+                  composer.textareaRef.current?.focus();
+                }}
+              >
+                {t("取消")}
+              </Button>
+            ) : null}
             <MessageTime at={message.createdAt} options={timeOptions} />
           </div>
         ) : (

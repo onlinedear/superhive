@@ -4052,5 +4052,6 @@
   "错误码": "Error code",
   "SuperHive 侧：贴到 SuperHive 服务器跑": "SuperHive side: run on the SuperHive server",
   "对端侧：发给对端 agent 的机器跑": "Peer side: run on the peer agent's machine",
-  "已转交给 {peer}（任务 {alias}，最多等 {minutes} 分钟）": "Handed to {peer} (task {alias}, up to {minutes} min)"
+  "已转交给 {peer}（任务 {alias}，最多等 {minutes} 分钟）": "Handed to {peer} (task {alias}, up to {minutes} min)",
+  "用时 {duration}": "Took {duration}"
 }
