@@ -79,11 +79,15 @@ B. 复制命令：生成一行命令，形如
 - 右键/更多菜单：设置…（复用成员设置）、重新连接、禁用、移除。
 - 禁用后：成员置灰 + 「已禁用」标签，@ 列表中不再出现，历史消息保留。
 
-状态与阈值（以连接器记录的真实接触时间为准，不伪造心跳）：
-- online：最近一次 ACK/结果/入站消息 < 90 秒。
-- degraded：90 秒 ≤ 接触 < 600 秒；工具提示「连接不稳定」。
-- offline：≥ 600 秒，或连接器已停止。
-- unknown：连接器启动后从未接触过对端（新接入或对端一直未回应）。界面必须显示「未知」，不能默认 online。
+状态与阈值（真实心跳优先，接触时间兜底）：
+- 连接器每 30 秒探一次 `GET {peer}/.well-known/ra2a`（带 peer token，5 秒超时）。
+- online：最近心跳 < 45 秒（允许丢一次探针）。
+- degraded：45 秒 ≤ 心跳 < 120 秒；工具提示「连接不稳定」。
+- offline：≥ 120 秒，或连接器已停止。
+- 对端不支持 well-known（404/405）时，退回「最近接触时间」：online < 90 秒、degraded < 600 秒、offline 更久。
+- unknown：既没有心跳也没有任何接触；界面必须显示「未知」，不能默认 online。
+- 401 心跳：显示「异常」并记录 `401 invalid_peer_token`。
+- 状态接口新增 lastHeartbeatAt 与 heartbeatSupported，供排障判断用的是哪套判活。
 
 ### 3.3 消息渲染
 
@@ -126,6 +130,7 @@ C. 失败卡片
 
 展示字段：任务短码（ra-xxxx）、msgId 短码、方向、对端、traceId、用时（final 消息的 ra2a.elapsedMs）、错误码（如有）。
 时间点由 /peers/{id}/tasks 提供：sentAt / acceptedAt / dispatchedAt / processingAt / resultAt；
+调用详情打开时会按 alias 拉一次该接口，把各步骤时间填上（没数据就显示「尚未」）；
 出站任务目前没有 dispatch/process 回调，dispatchedAt 与 processingAt 可能为 null，界面要显示「尚未」。
 操作：复制短码、取消任务（若未终态）、在房间中定位（跳转到对应消息）。
 
@@ -488,3 +493,10 @@ AC11 中英文案与第 6 节表格逐字一致。
 5. 出站立即 flush：send 后调用 notifyOutbound，不再等 1 秒轮询，协议层延迟才有机会达预算。
 6. 接入命令不再含明文 token：两个 token 都用 read -s 写 0600 文件；连接器新增 --join-token-file。
 7. 文档更正：connector 的实际 ingress 是 /ra2a-connector/ra2a/v1；对端脚本的 ingressUrl 必须是可达地址（PUBLIC_URL），不能写 0.0.0.0。
+
+### 2026-12-16（P2 修复，分支 fix/ra2a-p2）
+
+1. 真实心跳：连接器每 30 秒探对端 /.well-known/ra2a；online<45s、degraded<120s、offline 更久；不支持 well-known 的对端退回接触时间 90/600；401 记为异常。
+2. /status 新增 lastHeartbeatAt、heartbeatSupported，排障能看出判活依据。
+3. 调用详情时间线接上 /peers/{id}/tasks：按 alias 拉取并填充 sent/accepted/dispatched/processing/result/delivered 的真实时间；无数据保持「尚未」。
+4. 成员列表的副标题补上 RA2A（此前 provider 标签缺这一项，导致右侧只显示名字没有小标题）。

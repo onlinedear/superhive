@@ -109,6 +109,7 @@ export function agentProviderLabel(provider?: string): string {
   if (provider === "codebuddy") return "CodeBuddy";
   if (provider === "kiro") return "Kiro CLI";
   if (provider === "picli") return "pi";
+  if (provider === "ra2a") return "RA2A";
   if (provider === "echo") return "Echo";
   return provider || "Agent";
 }

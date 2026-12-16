@@ -196,6 +196,39 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
   // 真实存活证据：只有真的收到对端的 ACK / 结果 / 入站消息才更新时间，不用假的 online。
   let lastContactAt: number | null = null;
   let lastError: string | null = null;
+  // 真实心跳：每 30s 探一次对端 /.well-known/ra2a；对端不支持时退回“最近接触时间”。
+  let lastHeartbeatAt: number | null = null;
+  let heartbeatSupported = true;
+  let heartbeatTimer: NodeJS.Timeout | undefined;
+  const startHeartbeat = (): void => {
+    const probe = async () => {
+      try {
+        const base = opts.url.replace(/\/+$/, "");
+        const res = await fetch(`${base}/.well-known/ra2a`, {
+          headers: { authorization: `Bearer ${opts.peerToken}` },
+          signal: AbortSignal.timeout(5000),
+        });
+        if (res.status === 404 || res.status === 405) {
+          heartbeatSupported = false;
+          return;
+        }
+        lastHeartbeatAt = Date.now();
+        if (res.ok) {
+          lastContactAt = Date.now();
+          lastError = null;
+        } else if (res.status === 401) {
+          lastError = "401 invalid_peer_token";
+        } else {
+          lastError = `HTTP ${res.status}`;
+        }
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : String(error);
+      }
+    };
+    void probe();
+    heartbeatTimer = setInterval(() => void probe(), 30_000);
+    heartbeatTimer.unref();
+  };
   // 出站任务的 202 探测轮询（毫秒精度测协议层延迟），结果到了就清掉
   const protoTimers = new Map<string, NodeJS.Timeout>();
   engine.setResultArrivedCallback((alias, _taskId, _peerId, outcome) => {
@@ -427,15 +460,20 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
       // 只读状态接口（nginx 反代 /ra2a-connector/status → 这里）：匿名 GET，返回连接器 + peer 状态
       if (route === "/status" && req.method === "GET") {
         const stats = store.stats();
-        const contactAgeSec =
-          lastContactAt === null ? null : Math.max(0, Math.round((Date.now() - lastContactAt) / 1000));
-        // 没有真实接触过就显示 unknown；30/90 秒的阈值留不住“刚从没联系过”的诚实。
+        const age = (from: number | null) =>
+          from === null ? null : Math.max(0, Math.round((Date.now() - from) / 1000));
+        const heartbeatAge = age(lastHeartbeatAt);
+        const contactAgeSec = age(lastContactAt);
+        // 有心跳就只用心跳判活（45s 允许丢一次 30s 探针）；没有心跳能力才退回接触时间。
+        const judgeAge = heartbeatSupported && heartbeatAge !== null ? heartbeatAge : contactAgeSec;
+        const onlineSec = heartbeatSupported && heartbeatAge !== null ? 45 : 90;
+        const degradedSec = heartbeatSupported && heartbeatAge !== null ? 120 : 600;
         const peerState =
-          contactAgeSec === null
+          judgeAge === null
             ? "unknown"
-            : contactAgeSec < 90
+            : judgeAge < onlineSec
               ? "online"
-              : contactAgeSec < 600
+              : judgeAge < degradedSec
                 ? "degraded"
                 : "offline";
         respond(200, {
@@ -460,6 +498,9 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
               lastError,
               lastContactAt: lastContactAt === null ? null : new Date(lastContactAt).toISOString(),
               lastContactAgeSec: contactAgeSec,
+              lastHeartbeatAt:
+                lastHeartbeatAt === null ? null : new Date(lastHeartbeatAt).toISOString(),
+              heartbeatSupported,
             },
           ],
           limits: { queueMax: 1000, ratePerMin: 20, timeoutSec: opts.timeoutSec },
@@ -537,9 +578,11 @@ export async function ra2aConnectorMain(argv: string[]): Promise<void> {
   );
   client.start();
   console.log(`[ra2a-connector] 加入房间 #${opts.roomId}（peer ${opts.peer}）`);
+  startHeartbeat();
 
   const shutdown = async () => {
     loop.stop();
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
     client.stop?.();
     await new Promise<void>((resolve) => httpServer.close(() => resolve()));
     process.exit(0);
