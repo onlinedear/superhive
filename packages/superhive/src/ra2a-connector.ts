@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import http from "node:http";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   DEFAULT_INGRESS_MOUNT,
@@ -40,6 +39,7 @@ type Ra2aConnectorOptions = {
   ra2aPort: number;
   timeoutSec: number;
   direction: "in" | "out" | "duplex";
+  stateDir: string | undefined;
 };
 
 function parseArgs(argv: string[]): Ra2aConnectorOptions {
@@ -60,6 +60,7 @@ function parseArgs(argv: string[]): Ra2aConnectorOptions {
   const ra2aPortRaw = get("ra2a-port");
   const timeoutRaw = get("timeout");
   const directionRaw = get("direction");
+  const stateDir = get("state-dir");
   if (!serverUrl || !token || !roomId || !peer || !url) {
     throw new Error(
       "缺少参数：--server、--token（或 --join-token-file）、--room、--peer、--url 都是必填（--peer-token-file 或 --token-file 二选一）",
@@ -80,6 +81,7 @@ function parseArgs(argv: string[]): Ra2aConnectorOptions {
       directionRaw === "in" || directionRaw === "out" || directionRaw === "duplex"
         ? directionRaw
         : "duplex",
+    stateDir,
   };
 }
 
@@ -130,7 +132,10 @@ function extractTextFromPayload(payload: unknown): string {
 
 export async function ra2aConnectorMain(argv: string[]): Promise<void> {
   const opts = parseArgs(argv);
-  const stateDir = mkdtempSync(path.join(tmpdir(), "ra2a-connector-"));
+  // 持久状态目录：outbox/任务/样本落盘，重启后排队消息能补发（不再 mkdtemp 到 /tmp 丢失）。
+  // systemd 用 StateDirectory=ra2a-connector 自动创建并授权；手动跑时 mkdirSync 兜底。
+  const stateDir = opts.stateDir ?? path.join("/var/lib/ra2a-connector", opts.peer);
+  mkdirSync(stateDir, { recursive: true });
   const storePath = path.join(stateDir, "ra2a.sqlite");
 
   // ---- RA2A peer：Engine + Store + DeliveryLoop + ingress ----
