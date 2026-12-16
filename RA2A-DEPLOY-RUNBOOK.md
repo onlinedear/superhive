@@ -30,6 +30,15 @@ xlsx 兜底（离线环境常见）：
 
     ssh -p 10022 root@10.126.29.120 'chmod +x /usr/lib/node_modules/superhive/dist/cli.js'
 
+## 2.5 状态目录持久化（重要，勿回退）
+
+connector 的 outbox/任务/样本落在 `/var/lib/ra2a-connector/<peer>/ra2a.sqlite`（不是 /tmp）。systemd service 必须带 `StateDirectory=ra2a-connector`（systemd 自动建目录并授权给 superhive），否则重启后排队消息会丢：
+
+    [Service]
+    StateDirectory=ra2a-connector
+
+代码侧支持 `--state-dir` 覆盖（默认 `/var/lib/ra2a-connector/<peer>`）。旧版用 `mkdtemp(/tmp)`，升级后旧 /tmp 残留可删：`rm -rf /tmp/ra2a-connector-*`。
+
 ## 3. 重启
 
     ssh -p 10022 root@10.126.29.120 'systemctl reset-failed superhive; systemctl restart superhive; sleep 4; systemctl restart ra2a-connector@chloe; sleep 6; systemctl is-active superhive ra2a-connector@chloe'
