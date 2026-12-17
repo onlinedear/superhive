@@ -10,7 +10,7 @@
  * 只在桌面端出现（浏览器里没有 window.superhiveDesktop.updates）。
  *
  * 网页拿不到任何链接：「下载」「完整发布说明」只告诉桌面端打开哪一个，地址由桌面端从自己的检查结果里取，
- * 并且只会是 github.com 上本仓库 Release 下的地址。
+ * 并且只会是内网下载站 /download/ 下的地址。
  */
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";

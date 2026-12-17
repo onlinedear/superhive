@@ -27,7 +27,7 @@ import {
 
 const EXEC = "C:\\Users\\me\\AppData\\Local\\SuperHive\\app-0.4.7\\SuperHive.exe";
 const UPDATE_EXE = "C:\\Users\\me\\AppData\\Local\\SuperHive\\Update.exe";
-const FEED = "https://github.com/wangrongding/SuperHive/releases/download/v0.4.8";
+const FEED = "https://rooter.park.mcd.ai/download/win";
 const NUPKG = "SuperHive-0.4.8-full.nupkg";
 const bytes = new TextEncoder().encode("fake nupkg bytes");
 const sha1 = createHash("sha1").update(bytes).digest("hex");

@@ -3,7 +3,9 @@ import { DOCS_BASE_URL, docsUrl } from "./docs-links.js";
 
 describe("docsUrl", () => {
   it("中文走根路径，英文加 /en/，锚点按语言取", () => {
+    expect(DOCS_BASE_URL).toBe("https://rooter.park.mcd.ai/docs/");
     expect(docsUrl("home")).toBe(DOCS_BASE_URL);
+    expect(docsUrl("im", "en")).toBe("https://rooter.park.mcd.ai/docs/en/guides/im/");
     expect(docsUrl("home", "en")).toBe(`${DOCS_BASE_URL}en/`);
     expect(docsUrl("im", "en")).toBe(`${DOCS_BASE_URL}en/guides/im/`);
     expect(docsUrl("permissions", "en")).toBe(

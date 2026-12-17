@@ -107,7 +107,7 @@ if (allowedOrigin && window.location.origin === allowedOrigin && window.top === 
     updates: {
       /** 主进程缓存的检查结果：有要提示的新版时是版本信息，否则 null（页面拿不到任何链接） */
       get: (): Promise<DesktopUpdate | null> => ipcRenderer.invoke(IPC.updateGet),
-      /** 打开下载地址或发布页；地址由主进程从检查结果里取，只会是 github.com 上本仓库的 Release */
+      /** 打开下载地址或发布页；地址由主进程从检查结果里取，只会是内网下载站 /download/ 下的地址 */
       open: (target: UpdateOpenTarget): Promise<boolean> =>
         ipcRenderer.invoke(
           IPC.updateOpen,

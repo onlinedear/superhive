@@ -334,7 +334,7 @@ describe.runIf(isMac)("createMacUpdater 下载到暂存", () => {
       {
         kind: "mac-zip",
         version: "0.4.8",
-        url: "https://github.com/wangrongding/SuperHive/releases/download/v0.4.8/x.zip",
+        url: "https://rooter.park.mcd.ai/download/x.zip",
         size: zipBytes.length,
         sha256: sha256(zipBytes),
       },
@@ -422,7 +422,7 @@ describe.runIf(isMac)("createMacUpdater 下载到暂存", () => {
       {
         kind: "mac-zip",
         version: "0.4.8",
-        url: "https://github.com/wangrongding/SuperHive/releases/download/v0.4.8/x.zip",
+        url: "https://rooter.park.mcd.ai/download/x.zip",
         size: zipBytes.length,
         sha256: sha256(zipBytes),
       },

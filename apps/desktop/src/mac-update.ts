@@ -1,7 +1,7 @@
 /**
  * Mac 应用内更新（ad-hoc 签名和 Developer ID 签名的包都能用）：
  *
- * 1. 下载 Release 里的 `SuperHive-darwin-arm64-<版本>.zip`，边下边算 sha256，和 GitHub 给的 digest、大小都对上才继续；
+ * 1. 下载更新源里的 `SuperHive-darwin-arm64-<版本>.zip`，边下边算 sha256，和 latest.json 给的 sha256、大小都对上才继续；
  *    断线、卡住（30 秒没数据）时用 Range 从已下的位置接着下，重试几次（间隔递增），见 update-download.ts；
  * 2. 用 ditto 解到临时目录（和访达「解压」一样保留符号链接和扩展属性），确认里面只有一个 .app，
  *    Bundle ID 是 dev.superhive.desktop、版本号就是要更新的版本；

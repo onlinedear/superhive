@@ -39,7 +39,6 @@ const texts = {
   quit: { zh: "退出", en: "Quit" },
   openLogs: { zh: "打开日志目录", en: "Open Log Folder" },
   docs: { zh: "使用文档", en: "Documentation" },
-  issues: { zh: "反馈问题", en: "Report an Issue" },
   openInBrowser: { zh: "在浏览器中打开", en: "Open in Browser" },
   copyImage: { zh: "复制图片", en: "Copy Image" },
   saveImageAs: { zh: "图片另存为…", en: "Save Image As…" },
@@ -148,18 +147,18 @@ const texts = {
   },
   updateFailed: { zh: "没能检查新版本", en: "Couldn't check for updates" },
   updateFailedDetail: {
-    zh: "连不上 GitHub，稍后再试，或者到发布页查看。",
-    en: "Couldn't reach GitHub. Try again later, or check the releases page.",
+    zh: "连不上更新服务器，稍后再试，或者到下载页查看。",
+    en: "Couldn't reach the update server. Try again later, or check the download page.",
   },
   updateRateLimitedDetail: {
-    zh: "被 GitHub 限流了（同一网络出口查得太多），{time} 以后再查，或者到发布页查看。",
-    en: "GitHub is rate-limiting this network address. Try again after {time}, or check the releases page.",
+    zh: "更新服务器暂时繁忙，{time} 以后再查，或者到下载页查看。",
+    en: "The update server is busy. Try again after {time}, or check the download page.",
   },
   updateRateLimitedSoonDetail: {
-    zh: "被 GitHub 限流了（同一网络出口查得太多），稍后再查，或者到发布页查看。",
-    en: "GitHub is rate-limiting this network address. Try again later, or check the releases page.",
+    zh: "更新服务器暂时繁忙，稍后再查，或者到下载页查看。",
+    en: "The update server is busy. Try again later, or check the download page.",
   },
-  updateOpenReleases: { zh: "打开发布页", en: "Open Releases" },
+  updateOpenReleases: { zh: "打开下载页", en: "Open Download Page" },
   ok: { zh: "好", en: "OK" },
   connectedExisting: {
     zh: "已连上本机正在运行的 Hive（{origin}）。退出桌面端不会停止它。",

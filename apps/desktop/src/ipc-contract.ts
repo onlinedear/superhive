@@ -266,16 +266,16 @@ export type {
 
 /**
  * 网页「检查更新」的结果：available=有新版（详情照常从 updateChanged 推过去）；latest=已是最新；
- * failed=没查成（断网、GitHub 限流）；disabled=这个版本不检查更新（开发版）
+ * failed=没查成（断网、更新服务器限流）；disabled=这个版本不检查更新（开发版）
  */
 export type UpdateCheckNowResult = {
   status: "available" | "latest" | "failed" | "disabled";
   currentVersion: string;
   /** 没查成时走的是哪种代理（地址已打码） */
   proxy?: ProxyView;
-  /** 没查成是因为被 GitHub 限流（改从网页查也没查到） */
+  /** 没查成是因为被更新服务器限流 */
   reason?: "rate-limited";
-  /** 被限流时几点以后能再查（本机时间，毫秒）；GitHub 没给就没有 */
+  /** 被限流时几点以后能再查（本机时间，毫秒）；服务器没给就没有 */
   retryAt?: number;
 };
 

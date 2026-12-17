@@ -164,7 +164,7 @@ import {
   isAllowedReleaseUrl,
   isValidVersion,
   loadUpdateCache,
-  RELEASE_REPO,
+  RELEASES_PAGE,
   saveUpdateCache,
   UpdateChecker,
 } from "./update-check.js";
@@ -227,9 +227,10 @@ import { bundledRuntime, bundledRuntimeEnv } from "./bundled-node.js";
 import { createWhatsNew } from "./whats-new.js";
 
 const CLI_FLAG = "--superhive-cli";
-const DOCS_URL = "https://superhive.dev/";
-const ISSUES_URL = "https://github.com/wangrongding/SuperHive/issues";
-const RELEASES_URL = `https://github.com/${RELEASE_REPO.owner}/${RELEASE_REPO.name}/releases/`;
+/** 内网文档站；英文在 /docs/en/ 下（和 packages/protocol 的 DOCS_BASE_URL 同值） */
+const DOCS_URL = "https://rooter.park.mcd.ai/docs/";
+/** 内网下载站：https://rooter.park.mcd.ai/download/ */
+const RELEASES_URL = RELEASES_PAGE;
 /** 启动后等一会儿再查新版，不和本机 Hive 启动、网页加载抢 */
 const UPDATE_FIRST_CHECK_DELAY_MS = 20_000;
 /** 网页载入完多久还没说「画好了」就直接收起加载画面 */
@@ -572,7 +573,7 @@ function runApp(): void {
   };
   /**
    * 检查更新、下载更新包都走这里：专用的不落盘 session，按底栏「网络代理」的设置走（见 update-network.ts）。
-   * 走 Chromium 的网络栈，GitHub 跳转到下载服务器也照常跟
+   * 走 Chromium 的网络栈，下载站有跳转也照常跟
    */
   const updateNetwork = (): UpdateNetwork => {
     if (network) return network;
@@ -850,7 +851,7 @@ function runApp(): void {
     if (!updateCheckEnabled) return { status: "disabled", currentVersion };
     const { checker, info } = await manualUpdateCheck();
     const status = info ? "available" : checker.lastCheckFailed ? "failed" : "latest";
-    // 没查成时告诉网页走的是哪种代理；被 GitHub 限流时说几点能再查
+    // 没查成时告诉网页走的是哪种代理；被更新服务器限流时说几点能再查
     const proxy = status === "failed" ? network?.current() : undefined;
     const failure = status === "failed" ? checker.lastFailure : undefined;
     return {
@@ -3144,7 +3145,6 @@ function runApp(): void {
             label: t("docs"),
             click: () => void shell.openExternal(lang === "zh" ? DOCS_URL : `${DOCS_URL}en/`),
           },
-          { label: t("issues"), click: () => void shell.openExternal(ISSUES_URL) },
           { label: t("openLogs"), click: () => void shell.openPath(dataDir) },
           ...(!isMac && updateCheckEnabled
             ? [

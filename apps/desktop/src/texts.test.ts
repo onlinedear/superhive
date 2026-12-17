@@ -14,7 +14,7 @@ describe("retryTimeText", () => {
 
   it("系统对话框里被限流的说明带上时间", () => {
     expect(text("zh", "updateRateLimitedDetail", { time: "17:07" })).toBe(
-      "被 GitHub 限流了（同一网络出口查得太多），17:07 以后再查，或者到发布页查看。",
+      "更新服务器暂时繁忙，17:07 以后再查，或者到下载页查看。",
     );
   });
 });

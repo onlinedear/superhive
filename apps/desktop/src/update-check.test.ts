@@ -5,16 +5,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CHECK_INTERVAL_MS,
   LATEST_RELEASE_API,
+  RELEASES_PAGE,
+  UPDATE_ORIGIN,
   compareVersions,
   isAllowedReleaseUrl,
-  LATEST_RELEASE_PAGE,
   loadUpdateCache,
-  parseAssetListing,
-  parseDigest,
-  parseLatestTag,
   parseRateLimit,
   parseRelease,
-  probedSize,
   pickInstallPackage,
   pickAsset,
   saveUpdateCache,
@@ -25,30 +22,27 @@ import {
   type UpdateFetch,
 } from "./update-check.js";
 
-const BASE = "https://github.com/wangrongding/SuperHive/releases";
+const BASE = "https://rooter.park.mcd.ai/download";
+const SHA = "a".repeat(64);
+const SHA_B = "b".repeat(64);
 
+/** /api/latest 的返回（latest.json）；url 用相对路径，和线上一样 */
 function release(version: string, extra: Record<string, unknown> = {}) {
   return {
-    tag_name: `v${version}`,
-    draft: false,
-    prerelease: false,
-    html_url: `${BASE}/tag/v${version}`,
-    published_at: "2026-11-30T12:00:00Z",
-    body: "## 本版改动 / What's changed\n\n- 新功能 A / Feature A\n- **修复** B / Fix `B`\n\n**Full Changelog**: x",
-    assets: [
-      {
-        name: `SuperHive-${version}-arm64.dmg`,
-        browser_download_url: `${BASE}/download/v${version}/SuperHive-${version}-arm64.dmg`,
-        size: 100,
-        state: "uploaded",
-      },
-      {
-        name: `SuperHive-${version}-win-x64-Setup.exe`,
-        browser_download_url: `${BASE}/download/v${version}/SuperHive-${version}-win-x64-Setup.exe`,
-        size: 200,
-        state: "uploaded",
-      },
-    ],
+    version,
+    publishedAt: "2026-11-30T12:00:00Z",
+    notes: ["新功能 A / Feature A", "修复 B / Fix B"],
+    pageUrl: "/download/",
+    mac: {
+      url: `/download/SuperHive-${version}-arm64.dmg`,
+      size: 100,
+      sha256: SHA,
+    },
+    win: {
+      url: `/download/SuperHive-${version}-win-x64-Setup.exe`,
+      size: 200,
+      sha256: SHA_B,
+    },
     ...extra,
   };
 }
@@ -102,6 +96,14 @@ function setup(options: {
   };
 }
 
+describe("更新源地址", () => {
+  it("集中在 update-check.ts 顶部，指向内网 /api/latest 和 /download/", () => {
+    expect(UPDATE_ORIGIN).toBe("https://rooter.park.mcd.ai");
+    expect(LATEST_RELEASE_API).toBe("https://rooter.park.mcd.ai/api/latest");
+    expect(RELEASES_PAGE).toBe("https://rooter.park.mcd.ai/download/");
+  });
+});
+
 describe("compareVersions", () => {
   it("按数字逐段比较，前缀 v 不影响", () => {
     expect(compareVersions("0.4.8", "0.4.7")).toBe(1);
@@ -126,23 +128,27 @@ describe("compareVersions", () => {
 });
 
 describe("isAllowedReleaseUrl", () => {
-  it("只放行 github.com 上本仓库 Release 下的 https 地址", () => {
-    expect(isAllowedReleaseUrl(`${BASE}/tag/v0.4.8`)).toBe(true);
-    expect(isAllowedReleaseUrl(`${BASE}/download/v0.4.8/SuperHive-0.4.8-arm64.dmg`)).toBe(true);
+  it("只放行 https://rooter.park.mcd.ai/download/ 下的地址", () => {
     expect(isAllowedReleaseUrl(`${BASE}/`)).toBe(true);
+    expect(isAllowedReleaseUrl(`${BASE}/SuperHive-0.4.8-arm64.dmg`)).toBe(true);
+    expect(isAllowedReleaseUrl(`${BASE}/v0.4.8/RELEASES`)).toBe(true);
   });
 
   it.each([
-    "http://github.com/wangrongding/SuperHive/releases/tag/v1.0.0",
-    "https://github.com.evil.com/wangrongding/SuperHive/releases/tag/v1.0.0",
-    "https://evil.com/wangrongding/SuperHive/releases/tag/v1.0.0",
-    "https://github.com/someone/SuperHive/releases/tag/v1.0.0",
-    "https://github.com/wangrongding/SuperHive/issues/1",
-    "https://github.com/wangrongding/SuperHive/releases/../../../evil/repo",
-    "https://github.com/wangrongding/SuperHive/releases%2F..%2F..%2Fevil",
-    "https://github.com/wangrongding/SuperHive/releases/download/v1/a%2F..%2Fb",
-    "https://user:pass@github.com/wangrongding/SuperHive/releases/tag/v1",
-    "https://github.com:8443/wangrongding/SuperHive/releases/tag/v1",
+    "http://rooter.park.mcd.ai/download/SuperHive-1.0.0-arm64.dmg",
+    "https://rooter.park.mcd.ai.evil.com/download/x.dmg",
+    "https://evil.com/download/x.dmg",
+    "https://rooter.park.mcd.ai/docs/",
+    "https://rooter.park.mcd.ai/download",
+    "https://rooter.park.mcd.ai/api/latest",
+    "https://rooter.park.mcd.ai/download/../etc/passwd",
+    "https://rooter.park.mcd.ai/download%2F..%2Fapi",
+    "https://rooter.park.mcd.ai/download/a%2F..%2Fb",
+    "https://rooter.park.mcd.ai/download/a%5c..%5cb",
+    "https://user:pass@rooter.park.mcd.ai/download/x.dmg",
+    "https://rooter.park.mcd.ai:8443/download/x.dmg",
+    "https://github.com/wangrongding/SuperHive/releases/tag/v1.0.0",
+    "/download/x.dmg",
     "file:///etc/passwd",
     "javascript:alert(1)",
     "",
@@ -167,12 +173,12 @@ describe("pickAsset", () => {
     expect(pickAsset(assets, "linux", "x64")).toBeUndefined();
   });
 
-  it("Release 里缺本平台的包时不选", () => {
+  it("缺本平台的包时不选", () => {
     const onlyMac = assets.filter((asset) => asset.name.endsWith(".dmg"));
     expect(pickAsset(onlyMac, "win32", "x64")).toBeUndefined();
   });
 
-  it("地址不在本仓库的包不选", () => {
+  it("地址不在下载站的包不选", () => {
     expect(
       pickAsset(
         [{ name: "SuperHive-0.4.8-arm64.dmg", url: "https://evil.com/x.dmg", size: 1 }],
@@ -184,41 +190,112 @@ describe("pickAsset", () => {
 });
 
 describe("parseRelease", () => {
-  it("取版本号、发布页、说明摘要和本仓库的安装包", () => {
+  it("取版本号、发布页、说明和安装包；相对地址补成内网绝对地址", () => {
     const parsed = parseRelease(release("0.4.8"))!;
     expect(parsed.version).toBe("0.4.8");
-    expect(parsed.pageUrl).toBe(`${BASE}/tag/v0.4.8`);
+    expect(parsed.pageUrl).toBe(`${BASE}/`);
+    expect(parsed.publishedAt).toBe("2026-11-30T12:00:00Z");
     expect(parsed.notes).toEqual(["新功能 A / Feature A", "修复 B / Fix B"]);
-    expect(parsed.assets).toHaveLength(2);
+    expect(parsed.assets).toEqual([
+      {
+        name: "SuperHive-0.4.8-arm64.dmg",
+        url: `${BASE}/SuperHive-0.4.8-arm64.dmg`,
+        size: 100,
+        sha256: SHA,
+      },
+      {
+        name: "SuperHive-0.4.8-win-x64-Setup.exe",
+        url: `${BASE}/SuperHive-0.4.8-win-x64-Setup.exe`,
+        size: 200,
+        sha256: SHA_B,
+      },
+    ]);
   });
 
-  it("跳过 draft、prerelease 和带预发布标识的 tag", () => {
-    expect(parseRelease(release("0.4.8", { draft: true }))).toBeUndefined();
-    expect(parseRelease(release("0.4.8", { prerelease: true }))).toBeUndefined();
+  it("没写 pageUrl 时发布页是下载站首页；notes 是 Markdown 字符串时取列表项", () => {
+    const parsed = parseRelease({
+      ...release("0.4.8"),
+      pageUrl: undefined,
+      notes: "## 本版改动\n\n- 一 / One\n- 二 / Two",
+    })!;
+    expect(parsed.pageUrl).toBe(RELEASES_PAGE);
+    expect(parsed.notes).toEqual(["一 / One", "二 / Two"]);
+  });
+
+  it("带预发布标识、版本号不对、发布页不在下载站的不要", () => {
     expect(parseRelease(release("0.4.8-beta.1"))).toBeUndefined();
-  });
-
-  it("发布页不在本仓库、版本号不对的不要", () => {
-    expect(parseRelease(release("0.4.8", { html_url: "https://evil.com/x" }))).toBeUndefined();
-    expect(parseRelease(release("0.4.8", { tag_name: "nightly" }))).toBeUndefined();
+    expect(parseRelease(release("nightly"))).toBeUndefined();
+    expect(parseRelease(release("0.4.8", { pageUrl: "https://evil.com/x" }))).toBeUndefined();
+    expect(parseRelease(release("0.4.8", { pageUrl: "/docs/" }))).toBeUndefined();
     expect(parseRelease(null)).toBeUndefined();
+    expect(parseRelease([])).toBeUndefined();
+    expect(parseRelease("<html>")).toBeUndefined();
   });
 
-  it("丢掉地址不对、还没传完的安装包", () => {
+  it("丢掉地址不在下载站、协议相对、文件名带奇怪字符的安装包", () => {
     const parsed = parseRelease(
       release("0.4.8", {
-        assets: [
-          { name: "a.dmg", browser_download_url: "https://evil.com/a.dmg", size: 1 },
-          {
-            name: "SuperHive-0.4.8-arm64.dmg",
-            browser_download_url: `${BASE}/download/v0.4.8/SuperHive-0.4.8-arm64.dmg`,
-            size: 1,
-            state: "starter",
-          },
-        ],
+        mac: { url: "https://evil.com/download/SuperHive-0.4.8-arm64.dmg", size: 1, sha256: SHA },
+        win: { url: "//evil.com/download/SuperHive-0.4.8-win-x64-Setup.exe", size: 1, sha256: SHA },
       }),
     )!;
     expect(parsed.assets).toEqual([]);
+  });
+
+  it("占位的 latest.json（size 0、sha256 空）：解析成功但没有安装包，不抛错", () => {
+    const placeholder = {
+      version: "0.9.7",
+      publishedAt: null,
+      notes: [],
+      pageUrl: "/download/",
+      mac: {
+        url: "/download/SuperHive-0.9.7-arm64.dmg",
+        size: 0,
+        sha256: "",
+        zipUrl: "/download/SuperHive-darwin-arm64-0.9.7.zip",
+        zipSize: 0,
+        zipSha256: "",
+      },
+      win: {
+        url: "/download/SuperHive-0.9.7-win-x64-Setup.exe",
+        size: 0,
+        sha256: "",
+        releasesUrl: "/download/RELEASES",
+        nupkgUrl: "/download/SuperHive-0.9.7-full.nupkg",
+        nupkgSize: 0,
+        nupkgSha256: "",
+      },
+    };
+    const parsed = parseRelease(placeholder)!;
+    expect(parsed.version).toBe("0.9.7");
+    expect(pickAsset(parsed.assets, "darwin", "arm64")).toBeUndefined();
+    expect(pickAsset(parsed.assets, "win32", "x64")).toBeUndefined();
+    expect(pickInstallPackage(parsed, "darwin", "arm64")).toBeUndefined();
+    expect(pickInstallPackage(parsed, "win32", "x64")).toBeUndefined();
+    // 只缺 sha256 或只缺大小也一样
+    expect(
+      parseRelease(
+        release("0.4.8", { mac: { url: "/download/SuperHive-0.4.8-arm64.dmg", size: 100 } }),
+      )!.assets,
+    ).toHaveLength(1);
+    expect(
+      parseRelease(
+        release("0.4.8", {
+          mac: { url: "/download/SuperHive-0.4.8-arm64.dmg", size: 0, sha256: SHA },
+          win: { url: "/download/SuperHive-0.4.8-win-x64-Setup.exe", size: 1, sha256: "zz" },
+        }),
+      )!.assets,
+    ).toEqual([]);
+  });
+
+  it("老的 GitHub API 格式不认", () => {
+    expect(
+      parseRelease({
+        tag_name: "v0.4.8",
+        html_url: "https://github.com/wangrongding/SuperHive/releases/tag/v0.4.8",
+        assets: [],
+      }),
+    ).toBeUndefined();
   });
 });
 
@@ -248,9 +325,9 @@ describe("UpdateChecker", () => {
     const { checker, fetch } = setup({ replies: [response(200, release("0.4.8"), '"e1"')] });
     const info = await checker.check();
     expect(fetch).toHaveBeenCalledWith(
-      LATEST_RELEASE_API,
+      "https://rooter.park.mcd.ai/api/latest",
       expect.objectContaining({
-        headers: expect.objectContaining({ Accept: "application/vnd.github+json" }),
+        headers: expect.objectContaining({ Accept: "application/json" }),
       }),
     );
     expect(info).toEqual({
@@ -278,6 +355,27 @@ describe("UpdateChecker", () => {
       replies: [response(200, release("0.4.8"))],
     });
     expect(await checker.check()).toBeNull();
+  });
+
+  it("占位 latest.json（安装包还没构建）：暂无可用更新，查成功、不报错", async () => {
+    for (const platform of [
+      ["darwin", "arm64"],
+      ["win32", "x64"],
+    ] as const) {
+      const placeholder = release("9.9.9", {
+        mac: { url: "/download/SuperHive-9.9.9-arm64.dmg", size: 0, sha256: "" },
+        win: { url: "/download/SuperHive-9.9.9-win-x64-Setup.exe", size: 0, sha256: "" },
+      });
+      const env = setup({
+        platform: platform[0],
+        arch: platform[1],
+        replies: [response(200, placeholder)],
+      });
+      expect(await env.checker.checkNow()).toBeNull();
+      expect(env.checker.lastCheckFailed).toBe(false);
+      expect(env.checker.installPackage()).toBeUndefined();
+      expect(env.checker.urlFor("download")).toBeUndefined();
+    }
   });
 
   it("6 小时内再查直接用缓存，不发请求；过了 6 小时带 ETag 再查，304 时沿用缓存", async () => {
@@ -310,24 +408,21 @@ describe("UpdateChecker", () => {
     expect(checker.isStale()).toBe(true);
   });
 
-  it("断网、限流、返回不对都安静跳过，保留上次的结果，不更新检查时间", async () => {
+  it("断网、服务出错、返回不对都安静跳过，保留上次的结果，不更新检查时间", async () => {
     const cache: UpdateCache = {
       checkedAt: 1_000_000 - CHECK_INTERVAL_MS,
       release: parseRelease(release("0.4.8"))!,
     };
     const env = setup({
       cache,
-      replies: [
-        new Error("offline"),
-        response(403, { message: "rate limited" }),
-        response(200, "<html>"),
-      ],
+      replies: [new Error("offline"), response(502, "bad gateway"), response(200, "<html>")],
     });
     expect((await env.checker.check())?.version).toBe("0.4.8");
     expect(env.checker.lastCheckFailed).toBe(true);
     expect((await env.checker.check())?.version).toBe("0.4.8");
+    expect(env.checker.lastFailure).toEqual({ reason: "error" });
     expect(env.saves).toHaveLength(0);
-    // 200 但内容不是 Release：查成功了，只是没有可提示的版本
+    // 200 但内容不对：查成功了，只是没有可提示的版本
     expect(await env.checker.check()).toBeNull();
     expect(env.checker.lastCheckFailed).toBe(false);
   });
@@ -359,17 +454,15 @@ describe("UpdateChecker", () => {
     await env.checker.check();
     env.checker.dismiss("0.4.8");
     expect(env.checker.current()).toBeNull();
-    // 刚查过、还在 6 小时内也照样发请求
     expect(await env.checker.checkNow()).toMatchObject({ version: "0.4.8" });
     expect(env.fetch).toHaveBeenCalledTimes(2);
     expect(env.cache().dismissed).toEqual([]);
     expect(env.checker.lastCheckFailed).toBe(false);
-    // 断网：照旧给上次查到的结果，并标出这次没查成
     expect(await env.checker.checkNow()).toMatchObject({ version: "0.4.8" });
     expect(env.checker.lastCheckFailed).toBe(true);
   });
 
-  it("要打开的地址只从检查结果里取：下载给本平台安装包，发布页给 Release 页；别的一律不给", async () => {
+  it("要打开的地址只从检查结果里取：下载给本平台安装包，发布页给下载站；别的一律不给", async () => {
     const env = setup({
       platform: "win32",
       arch: "x64",
@@ -377,10 +470,8 @@ describe("UpdateChecker", () => {
     });
     expect(env.checker.urlFor("download")).toBeUndefined();
     await env.checker.check();
-    expect(env.checker.urlFor("download")).toBe(
-      `${BASE}/download/v0.4.8/SuperHive-0.4.8-win-x64-Setup.exe`,
-    );
-    expect(env.checker.urlFor("release")).toBe(`${BASE}/tag/v0.4.8`);
+    expect(env.checker.urlFor("download")).toBe(`${BASE}/SuperHive-0.4.8-win-x64-Setup.exe`);
+    expect(env.checker.urlFor("release")).toBe(`${BASE}/`);
     expect(env.checker.urlFor("https://evil.com")).toBeUndefined();
     expect(env.checker.urlFor(undefined)).toBeUndefined();
     env.checker.dismiss("0.4.8");
@@ -408,7 +499,7 @@ describe("loadUpdateCache / saveUpdateCache", () => {
     expect(loadUpdateCache(file)).toEqual(cache);
   });
 
-  it("文件被改过：不在本仓库的地址、不是版本号的条目都丢掉", () => {
+  it("文件被改过：不在下载站的地址、不是版本号的条目都丢掉", () => {
     dir = mkdtempSync(path.join(tmpdir(), "update-cache-"));
     const file = path.join(dir, "update-check.json");
     const parsed = parseRelease(release("0.4.8"))!;
@@ -453,83 +544,99 @@ describe("loadUpdateCache / saveUpdateCache", () => {
 });
 
 describe("应用内更新包", () => {
-  const SHA = "a".repeat(64);
-  const asset = (name: string, extra: Record<string, unknown> = {}, tag = "v0.4.8") => ({
-    name,
-    browser_download_url: `${BASE}/download/${tag}/${name}`,
-    size: 300,
-    state: "uploaded",
+  const zip = (version = "0.4.8", extra: Record<string, unknown> = {}) => ({
+    url: `/download/SuperHive-${version}-arm64.dmg`,
+    size: 100,
+    sha256: SHA,
+    zipUrl: `/download/SuperHive-darwin-arm64-${version}.zip`,
+    zipSize: 300,
+    zipSha256: SHA,
     ...extra,
   });
-  const withAssets = (assets: unknown[]) =>
-    parseRelease(release("0.4.8", { assets: [...release("0.4.8").assets, ...assets] }))!;
-
-  it("parseDigest 只认 sha256:<64 位十六进制>", () => {
-    expect(parseDigest(`sha256:${"A".repeat(64)}`)).toBe("a".repeat(64));
-    expect(parseDigest(`sha1:${"a".repeat(40)}`)).toBeUndefined();
-    expect(parseDigest(`sha256:${"a".repeat(63)}`)).toBeUndefined();
-    expect(parseDigest(undefined)).toBeUndefined();
+  const squirrel = (extra: Record<string, unknown> = {}) => ({
+    url: "/download/SuperHive-0.4.8-win-x64-Setup.exe",
+    size: 200,
+    sha256: SHA_B,
+    releasesUrl: "/download/win/RELEASES",
+    nupkgUrl: "/download/win/SuperHive-0.4.8-full.nupkg",
+    nupkgSize: 300,
+    ...extra,
   });
 
-  it("Mac 要 darwin-arm64 的 zip，并且必须带 sha256", () => {
-    const zip = "SuperHive-darwin-arm64-0.4.8.zip";
-    const parsed = withAssets([asset(zip, { digest: `sha256:${SHA}` })]);
+  it("Mac 要 zipUrl 指向的 darwin-arm64 zip，并且必须带 sha256 和大小", () => {
+    const parsed = parseRelease(release("0.4.8", { mac: zip() }))!;
     expect(pickInstallPackage(parsed, "darwin", "arm64")).toEqual({
       kind: "mac-zip",
       version: "0.4.8",
-      url: `${BASE}/download/v0.4.8/${zip}`,
+      url: `${BASE}/SuperHive-darwin-arm64-0.4.8.zip`,
       size: 300,
       sha256: SHA,
     });
-    expect(pickInstallPackage(withAssets([asset(zip)]), "darwin", "arm64")).toBeUndefined();
-    // 版本号对不上的 zip 不要
-    expect(
-      pickInstallPackage(
-        withAssets([asset("SuperHive-darwin-arm64-0.4.7.zip", { digest: `sha256:${SHA}` })]),
-        "darwin",
-        "arm64",
-      ),
-    ).toBeUndefined();
+    for (const extra of [{ zipSha256: "" }, { zipSize: 0 }, { zipUrl: "https://evil.com/x.zip" }])
+      expect(
+        pickInstallPackage(
+          parseRelease(release("0.4.8", { mac: zip("0.4.8", extra) }))!,
+          "darwin",
+          "arm64",
+        ),
+      ).toBeUndefined();
     expect(pickInstallPackage(parsed, "darwin", "x64")).toBeUndefined();
     expect(pickInstallPackage(parsed, "linux", "x64")).toBeUndefined();
   });
 
-  it("Windows 要同一个 Release 下的 RELEASES 和 full.nupkg，feed 是那个下载目录", () => {
-    const parsed = withAssets([asset("RELEASES"), asset("SuperHive-0.4.8-full.nupkg")]);
+  it("Windows 要同一个下载目录下的 RELEASES 和 full.nupkg，feed 是那个目录", () => {
+    const parsed = parseRelease(release("0.4.8", { win: squirrel() }))!;
     expect(pickInstallPackage(parsed, "win32", "x64")).toEqual({
       kind: "squirrel",
       version: "0.4.8",
-      feedUrl: `${BASE}/download/v0.4.8`,
-      releasesUrl: `${BASE}/download/v0.4.8/RELEASES`,
-      nupkgUrl: `${BASE}/download/v0.4.8/SuperHive-0.4.8-full.nupkg`,
+      feedUrl: `${BASE}/win`,
+      releasesUrl: `${BASE}/win/RELEASES`,
+      nupkgUrl: `${BASE}/win/SuperHive-0.4.8-full.nupkg`,
       nupkgName: "SuperHive-0.4.8-full.nupkg",
       size: 300,
     });
-    // GitHub 给了 nupkg 的 sha256 时一起带上，下载时也核对
+    // RELEASES 直接放在 /download/ 下也行
     expect(
       pickInstallPackage(
-        withAssets([
-          asset("RELEASES"),
-          asset("SuperHive-0.4.8-full.nupkg", { digest: `sha256:${SHA}` }),
-        ]),
+        parseRelease(
+          release("0.4.8", {
+            win: squirrel({
+              releasesUrl: "/download/RELEASES",
+              nupkgUrl: "/download/SuperHive-0.4.8-full.nupkg",
+            }),
+          }),
+        )!,
+        "win32",
+        "x64",
+      ),
+    ).toMatchObject({ feedUrl: BASE });
+    // 给了 nupkg 的 sha256 时一起带上
+    expect(
+      pickInstallPackage(
+        parseRelease(release("0.4.8", { win: squirrel({ nupkgSha256: SHA }) }))!,
         "win32",
         "x64",
       ),
     ).toMatchObject({ kind: "squirrel", sha256: SHA });
-    expect(pickInstallPackage(withAssets([asset("RELEASES")]), "win32", "x64")).toBeUndefined();
-    expect(
-      pickInstallPackage(
-        withAssets([asset("RELEASES"), asset("SuperHive-0.4.8-full.nupkg", {}, "v0.4.7")]),
-        "win32",
-        "x64",
-      ),
-    ).toBeUndefined();
+    for (const extra of [
+      { nupkgUrl: undefined },
+      { releasesUrl: undefined },
+      { nupkgSize: 0 },
+      { nupkgUrl: "/download/other/SuperHive-0.4.8-full.nupkg" },
+      { releasesUrl: "https://evil.com/download/win/RELEASES" },
+    ])
+      expect(
+        pickInstallPackage(
+          parseRelease(release("0.4.8", { win: squirrel(extra) }))!,
+          "win32",
+          "x64",
+        ),
+      ).toBeUndefined();
     expect(pickInstallPackage(parsed, "win32", "arm64")).toBeUndefined();
   });
 
   it("检查器只在有要提示的新版时给更新包", async () => {
-    const zip = asset("SuperHive-darwin-arm64-0.4.8.zip", { digest: `sha256:${SHA}` });
-    const body = release("0.4.8", { assets: [...release("0.4.8").assets, zip] });
+    const body = release("0.4.8", { mac: zip() });
     const make = (current: string) =>
       new UpdateChecker({
         currentVersion: current,
@@ -547,17 +654,23 @@ describe("应用内更新包", () => {
     expect(same.installPackage()).toBeUndefined();
   });
 
-  it("老格式的缓存（没有 sha256 那一版）丢掉 release 和 ETag，重新查", () => {
+  it("老格式的缓存（GitHub 时代）丢掉 release 和 ETag，重新查", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "update-cache-"));
     try {
       const file = path.join(dir, "update-check.json");
       const parsed = parseRelease(release("0.4.8"))!;
       writeFileSync(
         file,
-        JSON.stringify({ checkedAt: 5, etag: '"e"', release: parsed, dismissed: ["0.4.6"] }),
+        JSON.stringify({
+          version: 2,
+          checkedAt: 5,
+          etag: '"e"',
+          release: parsed,
+          dismissed: ["0.4.6"],
+        }),
       );
       expect(loadUpdateCache(file)).toEqual({ dismissed: ["0.4.6"] });
-      saveUpdateCache(file, { checkedAt: 5, release: withAssets([]) });
+      saveUpdateCache(file, { checkedAt: 5, release: parsed });
       expect(JSON.parse(readFileSync(file, "utf8")).version).toBe(UPDATE_CACHE_VERSION);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -565,14 +678,14 @@ describe("应用内更新包", () => {
   });
 });
 
-describe("被 GitHub 限流", () => {
+describe("被更新服务器限流", () => {
   const NOW = Date.parse("2026-12-04T09:00:00Z");
   const headers = (values: Record<string, string>) => ({
     get: (name: string) => values[name.toLowerCase()] ?? null,
   });
 
   it("parseRateLimit：403 只在限额用完或带 retry-after 时算限流，429 一律算", () => {
-    // 匿名限额用完：按 GitHub 的 date 换算，本机时间快了 5 分钟也说得对（还要 6 分钟）
+    // 匿名限额用完：按服务器的 date 换算，本机时间快了 5 分钟也说得对（还要 6 分钟）
     expect(
       parseRateLimit(
         403,
@@ -630,321 +743,38 @@ describe("被 GitHub 限流", () => {
     expect(parseRateLimit(500, headers({ "retry-after": "5" }), NOW)).toBeUndefined();
   });
 
-  it("parseLatestTag 只认干净的正式版 tag", () => {
-    expect(parseLatestTag({ id: 1, tag_name: "v0.7.0", update_url: "/x" })).toBe("v0.7.0");
-    expect(parseLatestTag({ tag_name: "0.7.0" })).toBe("0.7.0");
-    for (const tag of ["v0.7.0-beta.1", "v0.7.0+build", "v0.7.0/../x", "latest", 7])
-      expect(parseLatestTag({ tag_name: tag })).toBeUndefined();
-    expect(parseLatestTag("<html>")).toBeUndefined();
-  });
-
-  it("parseAssetListing 按复制按钮写明的文件名对上 sha256；别的 Release、对不上的不要", () => {
-    const html = [
-      listingItem("v0.7.0", "SuperHive-darwin-arm64-0.7.0.zip", SHA_A),
-      listingItem("v0.7.0", "SuperHive-0.7.0-arm64.dmg"),
-      // 同一个文件给了两个不同的值：不能用
-      listingItem("v0.7.0", "RELEASES", SHA_A),
-      `<clipboard-copy aria-label="Copy to clipboard digest for RELEASES" value="sha256:${SHA_B}"></clipboard-copy>`,
-      // 别的 Release、跑出下载目录的、源码包
-      listingItem("v0.6.1", "SuperHive-0.6.1-arm64.dmg", SHA_B),
-      `<a href="/wangrongding/SuperHive/releases/download/v0.7.0/../../x" rel="nofollow">x</a>`,
-      `<a href="/wangrongding/SuperHive/archive/refs/tags/v0.7.0.zip" rel="nofollow">Source code</a>`,
-    ].join("\n");
-    expect([...parseAssetListing(html, "v0.7.0")]).toEqual([
-      ["SuperHive-darwin-arm64-0.7.0.zip", SHA_A],
-      ["SuperHive-0.7.0-arm64.dmg", undefined],
-      ["RELEASES", undefined],
-    ]);
-  });
-
-  it("probedSize：206 看 Content-Range，200 看 Content-Length，别的不算", () => {
-    expect(probedSize(206, headers({ "content-range": "bytes 0-0/183971951" }))).toBe(183971951);
-    expect(probedSize(200, headers({ "content-length": "80" }))).toBe(80);
-    expect(probedSize(206, headers({ "content-range": "bytes 0-0/*" }))).toBeUndefined();
-    expect(probedSize(206, headers({ "content-length": "1" }))).toBeUndefined();
-    expect(probedSize(200, headers({ "content-length": "0" }))).toBeUndefined();
-    expect(probedSize(302, headers({ "content-length": "5" }))).toBeUndefined();
-  });
-
-  it("Mac：限流时改从网页查到新版，sha256 和大小齐全，照样能在应用里更新", async () => {
-    const env = routed({
-      replies: {
-        ...websiteReplies("0.4.8", [
-          ["SuperHive-0.4.8-arm64.dmg", SHA_A, 178395263],
-          ["SuperHive-darwin-arm64-0.4.8.zip", SHA_B, 183971951],
-          ["SuperHive-0.4.8-win-x64-Setup.exe", SHA_A, 213370880],
-        ]),
-      },
-    });
-    const info = await env.checker.checkNow();
-    expect(info).toEqual({
-      version: "0.4.8",
-      currentVersion: "0.4.7",
-      notes: [],
-      assetName: "SuperHive-0.4.8-arm64.dmg",
-      assetSize: 178395263,
-    });
-    expect(env.checker.lastCheckFailed).toBe(false);
-    expect(env.checker.installPackage()).toEqual({
-      kind: "mac-zip",
-      version: "0.4.8",
-      url: `${BASE}/download/v0.4.8/SuperHive-darwin-arm64-0.4.8.zip`,
-      size: 183971951,
-      sha256: SHA_B,
-    });
-    expect(env.checker.urlFor("release")).toBe(`${BASE}/tag/v0.4.8`);
-    // 只量本平台要用的两个文件，Windows 的不碰；网页那几个都不带 API 的头
-    expect(env.urls()).toEqual([
-      LATEST_RELEASE_API,
-      LATEST_RELEASE_PAGE,
-      `${BASE}/expanded_assets/v0.4.8`,
-      `${BASE}/download/v0.4.8/SuperHive-0.4.8-arm64.dmg`,
-      `${BASE}/download/v0.4.8/SuperHive-darwin-arm64-0.4.8.zip`,
-    ]);
-    expect(env.headersFor(LATEST_RELEASE_PAGE)).toMatchObject({ Accept: "application/json" });
-    expect(
-      env.headersFor(`${BASE}/download/v0.4.8/SuperHive-darwin-arm64-0.4.8.zip`),
-    ).toMatchObject({ Range: "bytes=0-0" });
-    // 存下来（没有 ETag，下次 API 能用时整份重拿），存的东西重新读回来也能用
-    const saved = env.cache();
-    expect(saved.etag).toBeUndefined();
-    expect(saved.checkedAt).toBe(NOW);
-    expect(saved.release?.assets.map((asset) => asset.sha256)).toEqual([SHA_A, SHA_B]);
-    expect(env.logs.join("\n")).toMatch(
-      /api\.github\.com rate limited \(HTTP 403, retry after 2026-12-04T09:06:00\.000Z\); found v0\.4\.8 on github\.com/,
-    );
-    // 量大小的那个字节、没读的响应体都丢掉了
-    expect(env.cancelled()).toBeGreaterThanOrEqual(3);
-  });
-
-  it("Windows：RELEASES、nupkg 都从网页拿到 sha256 和大小", async () => {
-    const env = routed({
-      platform: "win32",
-      arch: "x64",
-      replies: websiteReplies("0.4.8", [
-        ["RELEASES", SHA_A, 80],
-        ["SuperHive-0.4.8-full.nupkg", SHA_B, 213501204],
-        ["SuperHive-0.4.8-win-x64-Setup.exe", SHA_A, 213370880],
-        ["SuperHive-darwin-arm64-0.4.8.zip", SHA_B, 1],
-      ]),
-    });
-    expect(await env.checker.checkNow()).toMatchObject({
-      assetName: "SuperHive-0.4.8-win-x64-Setup.exe",
-      assetSize: 213370880,
-    });
-    expect(env.checker.installPackage()).toEqual({
-      kind: "squirrel",
-      version: "0.4.8",
-      feedUrl: `${BASE}/download/v0.4.8`,
-      releasesUrl: `${BASE}/download/v0.4.8/RELEASES`,
-      nupkgUrl: `${BASE}/download/v0.4.8/SuperHive-0.4.8-full.nupkg`,
-      nupkgName: "SuperHive-0.4.8-full.nupkg",
-      size: 213501204,
-      sha256: SHA_B,
-    });
-    expect(env.urls()).not.toContain(`${BASE}/download/v0.4.8/SuperHive-darwin-arm64-0.4.8.zip`);
-  });
-
-  it("网页上最新的不比当前新：已是最新，只多问一次网页", async () => {
-    const env = routed({ current: "0.4.8", replies: websiteReplies("0.4.8", []) });
-    expect(await env.checker.checkNow()).toBeNull();
-    expect(env.checker.lastCheckFailed).toBe(false);
-    expect(env.urls()).toEqual([LATEST_RELEASE_API, LATEST_RELEASE_PAGE]);
-    expect(env.cache().release?.version).toBe("0.4.8");
-  });
-
-  it("网页也查不全时按限流报，几点能再查；不降校验、不拿不全的结果说已是最新", async () => {
-    const cases: Array<[string, Record<string, Reply>]> = [
-      [
-        "zip 没有 sha256",
-        websiteReplies("0.4.8", [
-          ["SuperHive-0.4.8-arm64.dmg", SHA_A, 100],
-          ["SuperHive-darwin-arm64-0.4.8.zip", undefined, 100],
-        ]),
-      ],
-      [
-        "网页认不出安装包",
-        {
-          ...websiteReplies("0.4.8", []),
-          [`${BASE}/expanded_assets/v0.4.8`]: { text: "<div>改版了</div>" },
-        },
-      ],
-      [
-        "大小拿不到",
-        {
-          ...websiteReplies("0.4.8", [["SuperHive-0.4.8-arm64.dmg", SHA_A, 100]]),
-          [`${BASE}/download/v0.4.8/SuperHive-0.4.8-arm64.dmg`]: { status: 403 },
-        },
-      ],
-      ["跳到的不是 JSON", { [LATEST_RELEASE_PAGE]: { text: "<!DOCTYPE html>" } }],
-      ["网页也 429", { [LATEST_RELEASE_PAGE]: { status: 429 } }],
-      ["网页连不上", { [LATEST_RELEASE_PAGE]: new Error("net::ERR_CONNECTION_RESET") }],
-    ];
-    for (const [label, replies] of cases) {
-      const previous = parseRelease(release("0.4.6"))!;
-      const env = routed({ replies, cache: { checkedAt: 5, release: previous } });
-      expect(await env.checker.checkNow(), label).toBeNull();
-      expect(env.checker.lastFailure, label).toEqual({
-        reason: "rate-limited",
-        retryAt: NOW + 6 * 60_000,
-      });
-      expect(env.saves, label).toHaveLength(0);
-      expect(env.logs.join("\n"), label).toMatch(/rate limited .*github\.com fallback failed/);
-    }
-  });
-
-  it("不是限流的 403、断网照旧算没查成，不去网页", async () => {
-    const forbidden = routed({
-      replies: {
-        [LATEST_RELEASE_API]: { status: 403, headers: { "x-ratelimit-remaining": "59" } },
-      },
-    });
-    await forbidden.checker.checkNow();
-    expect(forbidden.checker.lastFailure).toEqual({ reason: "error" });
-    expect(forbidden.urls()).toEqual([LATEST_RELEASE_API]);
-    // 没读的响应体也丢掉
-    expect(forbidden.cancelled()).toBe(1);
-    const offline = routed({ replies: { [LATEST_RELEASE_API]: new Error("offline") } });
-    await offline.checker.checkNow();
-    expect(offline.checker.lastFailure).toEqual({ reason: "error" });
-    expect(offline.checker.lastCheckFailed).toBe(true);
-  });
-
-  // ---------- 测试替身 ----------
-
-  type Reply =
-    Error | { status?: number; json?: unknown; text?: string; headers?: Record<string, string> };
-
-  const SHA_A = "a".repeat(64);
-  const SHA_B = "b".repeat(64);
-
-  /** 网页 expanded_assets 里的一项，照 GitHub 现在的写法（去掉了图标） */
-  function listingItem(tag: string, name: string, sha256?: string): string {
-    const digest = sha256
-      ? `<span data-view-component="true" class="Truncate-text">sha256:${sha256}</span>
-</span>            <span data-view-component="true">
-  <clipboard-copy id="clipboard-button-sha256:${sha256}" aria-label="Copy to clipboard digest for ${name}" type="button" value="sha256:${sha256}" data-view-component="true" class="Button--invisible Button--small Button Button--invisible-noVisuals color-fg-muted flex-shrink-0">
-</clipboard-copy>`
-      : "";
-    return `<li data-view-component="true" class="Box-row d-flex flex-column flex-md-row">      <div data-view-component="true" class="d-flex flex-justify-start flex-items-center col-12 col-md-6">
-        <span class="d-flex flex-items-start">
-          <a href="/wangrongding/SuperHive/releases/download/${tag}/${name}" rel="nofollow" data-turbo="false" class="wb-break-all">
-            <span class="text-bold">${name}</span>
-          </a>
-        </span>
-</div>      <div data-view-component="true" class="d-flex flex-auto">${digest}
-          <span style="white-space: nowrap;" data-view-component="true" class="color-fg-muted text-right">175 MB</span>
-</div></li>`;
-  }
-
-  /** 网页那条路的几个回复：tag 页的 JSON、安装包列表、每个文件的 Range 探测 */
-  function websiteReplies(
-    version: string,
-    files: Array<[name: string, sha256: string | undefined, size: number]>,
-  ): Record<string, Reply> {
-    const tag = `v${version}`;
-    const replies: Record<string, Reply> = {
-      [LATEST_RELEASE_PAGE]: {
-        json: { id: 1, tag_name: tag, update_url: `/wangrongding/SuperHive/releases/tag/${tag}` },
-      },
-      [`${BASE}/expanded_assets/${tag}`]: {
-        text: files.map(([name, sha256]) => listingItem(tag, name, sha256)).join("\n"),
-      },
-    };
-    for (const [name, , size] of files)
-      replies[`${BASE}/download/${tag}/${name}`] = {
-        status: 206,
-        headers: { "content-range": `bytes 0-0/${size}`, "content-length": "1" },
-        text: "x",
-      };
-    return replies;
-  }
-
-  /** 按地址回复的检查器；API 默认回匿名限额用完（09:06 重置） */
-  function routed(options: {
-    current?: string;
-    platform?: string;
-    arch?: string;
-    cache?: UpdateCache;
-    replies: Record<string, Reply>;
-  }) {
-    const replies: Record<string, Reply> = {
-      [LATEST_RELEASE_API]: {
-        status: 403,
-        headers: {
-          "x-ratelimit-remaining": "0",
-          "x-ratelimit-reset": String(Date.parse("2026-12-04T09:06:00Z") / 1000),
-          date: "Fri, 04 Dec 2026 09:00:00 GMT",
-        },
-        json: { message: "API rate limit exceeded" },
-      },
-      ...options.replies,
-    };
-    let cache: UpdateCache = options.cache ?? {};
-    const saves: UpdateCache[] = [];
-    const calls: Array<{ url: string; headers: Record<string, string> }> = [];
-    const logs: string[] = [];
+  it("被限流时只报限流和几点能再查，不再去别的站点查，丢掉没读的响应体", async () => {
     let cancelled = 0;
-    const fetch = vi.fn<UpdateFetch>(async (url, init) => {
-      calls.push({ url, headers: init.headers });
-      const reply = replies[url];
-      if (!reply) throw new Error(`unexpected ${url}`);
-      if (reply instanceof Error) throw reply;
-      const status = reply.status ?? 200;
-      const values = Object.fromEntries(
-        Object.entries(reply.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]),
-      );
-      const text = reply.text ?? (reply.json === undefined ? "" : JSON.stringify(reply.json));
-      // 内容给完了也不关：没读完就丢掉时能数到
-      let sent = false;
-      const body = new ReadableStream<Uint8Array>({
-        pull(controller) {
-          if (sent) return controller.close();
-          sent = true;
-          controller.enqueue(new TextEncoder().encode(text));
-        },
-        cancel() {
-          cancelled += 1;
-        },
-      });
-      return {
-        status,
-        ok: status >= 200 && status < 300,
-        headers: { get: (name: string) => values[name.toLowerCase()] ?? null },
-        body,
-        json: async () => {
-          const reader = body.getReader();
-          let raw = "";
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            raw += new TextDecoder().decode(value);
-          }
-          return JSON.parse(raw) as unknown;
-        },
-      };
-    });
+    const urls: string[] = [];
+    const logs: string[] = [];
     const checker = new UpdateChecker({
-      currentVersion: options.current ?? "0.4.7",
-      platform: options.platform ?? "darwin",
-      arch: options.arch ?? "arm64",
-      fetch,
-      load: () => cache,
-      save: (next) => {
-        cache = next;
-        saves.push(next);
+      currentVersion: "0.4.7",
+      platform: "darwin",
+      arch: "arm64",
+      fetch: async (url) => {
+        urls.push(url);
+        return {
+          status: 429,
+          ok: false,
+          headers: headers({ "retry-after": "60" }),
+          json: async () => ({}),
+          body: new ReadableStream<Uint8Array>({
+            cancel() {
+              cancelled += 1;
+            },
+          }),
+        };
       },
+      load: () => ({}),
+      save: () => undefined,
       now: () => NOW,
       log: (line) => logs.push(line),
     });
-    return {
-      checker,
-      saves,
-      logs,
-      cache: () => cache,
-      urls: () => calls.map((call) => call.url),
-      headersFor: (url: string) => calls.find((call) => call.url === url)?.headers,
-      cancelled: () => cancelled,
-    };
-  }
+    expect(await checker.checkNow()).toBeNull();
+    expect(checker.lastFailure).toEqual({ reason: "rate-limited", retryAt: NOW + 60_000 });
+    expect(urls).toEqual([LATEST_RELEASE_API]);
+    expect(cancelled).toBe(1);
+    expect(logs.join("\n")).toMatch(/rate limited/);
+    expect(logs.join("\n")).not.toMatch(/github/i);
+  });
 });

@@ -170,11 +170,11 @@ function fakeRequests() {
 describe("requestFetch：用 net.request 包的 fetch", () => {
   it("带上请求头、跟随跳转；回来的 body 是 Web 流，json() 也能读", async () => {
     const { request, made, options } = fakeRequests();
-    const pending = requestFetch(request, "https://api.github.com/x", {
+    const pending = requestFetch(request, "https://rooter.park.mcd.ai/api/latest", {
       headers: { Accept: "application/json" },
     });
     expect(options[0]).toEqual({
-      url: "https://api.github.com/x",
+      url: "https://rooter.park.mcd.ai/api/latest",
       method: "GET",
       redirect: "follow",
     });
@@ -242,7 +242,7 @@ describe("createUpdateNetwork：每次请求前按最新设置设好 session", (
 
   async function get(network: ReturnType<typeof setup>["network"], made: FakeRequest[]) {
     const before = made.length;
-    const pending = network.fetch("https://github.com/x");
+    const pending = network.fetch("https://rooter.park.mcd.ai/download/x");
     await vi.waitFor(() => expect(made).toHaveLength(before + 1));
     made.at(-1)!.respond(200, ["ok"]);
     const response = await pending;
@@ -293,7 +293,7 @@ describe("createUpdateNetwork：每次请求前按最新设置设好 session", (
       { mode: "none", source: "none" },
       { mode: "system", source: "system" },
     ]);
-    const download = network.fetch("https://github.com/big");
+    const download = network.fetch("https://rooter.park.mcd.ai/download/big");
     await vi.waitFor(() => expect(made).toHaveLength(1));
     made[0]!.respond(200, ["a", "b"]);
     const response = await download;
@@ -308,7 +308,7 @@ describe("createUpdateNetwork：每次请求前按最新设置设好 session", (
     const { network, made } = setup([
       { mode: "manual", source: "manual", url: "http://u:p@127.0.0.1:3128" },
     ]);
-    void network.fetch("https://github.com/x");
+    void network.fetch("https://rooter.park.mcd.ai/download/x");
     await vi.waitFor(() => expect(made).toHaveLength(1));
     const answers: unknown[][] = [];
     made[0]!.emit("login", { isProxy: true }, (...args: unknown[]) => answers.push(args));

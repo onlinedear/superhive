@@ -44,14 +44,18 @@ test("web and CLI documentation links point at pages and headings that exist in 
   }
 });
 
-test("documentation base URL matches the deployed site and the old-address redirects", () => {
+test("documentation base URL points at the intranet docs; the public workflow redirects stay consistent", () => {
   const workflow = readFileSync(
     new URL("../../../.github/workflows/docs.yml", import.meta.url),
     "utf8",
   );
   const site = workflow.match(/DOCS_SITE_URL: *(\S+)/)?.[1];
   const base = workflow.match(/DOCS_BASE_PATH: *(\S+)/)?.[1];
-  assert.equal(DOCS_BASE_URL, `${site}${base}`);
-  // GitHub Pages 上的旧地址跳到同一个站点
-  assert.equal(workflow.match(/legacy-redirects\.mjs[\s\S]*?--target +(\S+)/)?.[1], DOCS_BASE_URL);
+  // 客户端和网页的文档链接指向内网文档站（base path /docs/，英文在 /docs/en/），不再是 GitHub 工作流发布的公网站点
+  assert.equal(DOCS_BASE_URL, "https://rooter.park.mcd.ai/docs/");
+  // 公网工作流自身一致：GitHub Pages 上的旧地址跳到它构建的站点
+  assert.equal(
+    workflow.match(/legacy-redirects\.mjs[\s\S]*?--target +(\S+)/)?.[1],
+    `${site}${base}`,
+  );
 });

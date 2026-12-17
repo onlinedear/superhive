@@ -3,7 +3,7 @@
  *
  * 1. 从新版 Release 的下载目录拿 `RELEASES`，找到 `SuperHive-<版本>-full.nupkg` 那一行（sha1、大小）；
  * 2. 下载 nupkg：走底栏「网络代理」设好的专用 session（Squirrel 的 Update.exe 只认 IE / 系统代理，
- *    套不上手动代理），有进度、能取消；边下边核对 RELEASES 里的 sha1，GitHub 给了 sha256 也一起核对；
+ *    套不上手动代理），有进度、能取消；边下边核对 RELEASES 里的 sha1，latest.json 给了 sha256 也一起核对；
  *    断线、卡住（30 秒没数据）时用 Range 从已下的位置接着下，重试几次（间隔递增），见 update-download.ts；
  * 3. 把这一行写成本地目录里的 RELEASES，feed 设成这个目录交给 Squirrel：Update.exe 从本地复制、再核对一遍 sha1，
  *    解到 `%LOCALAPPDATA%\SuperHive\app-<新版本>`。这一步不能中断（停在一半会留下装了一半的 app-x.y.z，

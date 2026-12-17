@@ -12,7 +12,7 @@ import {
 const pkg = (version = "0.4.8"): InstallPackage => ({
   kind: "mac-zip",
   version,
-  url: `https://github.com/wangrongding/SuperHive/releases/download/v${version}/x.zip`,
+  url: `https://rooter.park.mcd.ai/download/x.zip`,
   size: 1000,
   sha256: "a".repeat(64),
 });

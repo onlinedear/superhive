@@ -35,7 +35,7 @@ export type NetworkErrorClassifier = (error: unknown) => InstallFailure;
 
 const defaultClassifier: NetworkErrorClassifier = () => "network";
 
-/** 要核对的东西：大小必须有；sha256（GitHub 给的）、sha1（Squirrel 的 RELEASES 里写的）至少一个 */
+/** 要核对的东西：大小必须有；sha256（latest.json 给的）、sha1（Squirrel 的 RELEASES 里写的）至少一个 */
 export type Expected = { size: number; sha256?: string; sha1?: string };
 
 /** 每次重试前等多久；有几项就最多重试几次 */
