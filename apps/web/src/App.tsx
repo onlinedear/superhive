@@ -3341,11 +3341,7 @@ export function App({
           openProgress={toggleProgress}
           openRoomDialog={openRoomDialog}
           openRoomGroupMenu={openRoomGroupMenu}
-          openFeedback={() => {
-            setUserMenuOpen(false);
-            closeMobilePanel(false);
-            setFeedbackView({});
-          }}
+          // 内网部署：反馈最终跳 GitHub issues，内网打不开，所以侧栏/用户菜单不再给「反馈」入口（不传 openFeedback 即不渲染）
           openShortcuts={(trigger) => {
             shortcutsTriggerRef.current = trigger;
             setShortcutsOpen(true);

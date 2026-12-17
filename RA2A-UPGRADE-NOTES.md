@@ -252,3 +252,17 @@ import `Ra2aMemberBadge`，在 member-badges 容器里加 `<Ra2aMemberBadge part
 ### F. 补充（合并上游 0.9.8 时发现）
 
 - `apps/server/src/telemetry-core.ts:52` 与 `packages/superhive/src/telemetry-core.ts`（两份必须逐字节一致） `TELEMETRY_DOCS_URL` 改为 `https://rooter.park.mcd.ai/docs/reference/telemetry/`。`telemetry-core.test.ts` 要求它与 web 端 `DOCS_BASE_URL` 指向同一文档页，所以必须随第九节第 7 条一起改（此前第九节 D 说「没有改」，以此处为准）。`TELEMETRY_HOSTNAME`（上报域名 `superhive.dev`）不动。
+
+### G. 去掉网页「反馈」入口（2026-12-17）
+
+- `apps/web/src/App.tsx`：给 `RoomSidebar` 传参时去掉 `openFeedback`。侧栏按钮和用户菜单里的「反馈问题 / 建议功能」都以 `openFeedback` 是否存在决定渲染，所以不传就不显示。原因：反馈最终跳 `github.com/wangrongding/SuperHive/issues`，内网打不开，且所有成员都能看到。
+- 没改的：`apps/web/src/feedback.ts` 里的 `SUPERHIVE_REPOSITORY`，以及 Agent 报告、故障上报等其他入口里的 `setFeedbackView`（这些是定向上报，不是通用入口）。
+- 更新说明（`packages/superhive/src/web-update.ts:163` 的 `releaseUrl` 指向 GitHub）：只有房主令牌能触发更新检查，决定**不改**。
+- 升级上游时：如果上游重构了 `RoomSidebar` 的 `openFeedback` 传参，要重新去掉。
+- 部署方式：只替换了线上 `/usr/lib/node_modules/superhive/web/`，没有重启服务。改之前的 web 备份在 `/root/superhive-web-backup-*`。
+
+### H. 当前线上状态汇总（2026-12-17）
+
+- 线上版本 0.9.8，代码对应 `ra2a-integration` 分支（升级合并提交 `97438fbd` 及之后的反馈入口修改）。
+- 升级前备份：`/root/superhive-0.9.7-backup-1797479536`（dist、web、skills、package.json、`hive.sqlite`、RA2A 数据库、systemd 配置）；切换脚本 `/root/switch-098.sh`，日志 `/root/switch-098.log`，/health 不对会自动回滚。
+- 仍未做：安装包构建（dmg、mac zip、exe、`RELEASES`、nupkg），`latest.json` 版本仍为 0.9.7 且 size、sha256 为占位值；下载页按钮因此显示「即将提供」。
