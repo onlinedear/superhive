@@ -109,6 +109,11 @@ function defaultExtract(archive, dir) {
     process.platform === "win32"
       ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe")
       : undefined;
+  // Linux 上的 GNU tar 解不了 zip（在 Linux 上交叉打 Windows 包时会遇到），改用 unzip
+  if (archive.endsWith(".zip") && process.platform !== "win32" && process.platform !== "darwin") {
+    execFileSync("unzip", ["-q", "-o", archive, "-d", dir], { stdio: "inherit" });
+    return;
+  }
   const tar = systemTar && existsSync(systemTar) ? systemTar : "tar";
   execFileSync(tar, ["-xf", archive, "-C", dir], { stdio: "inherit" });
 }

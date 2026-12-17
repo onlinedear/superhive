@@ -204,7 +204,11 @@ if (existsSync(ptyPrebuilds)) {
 if (process.env.SUPERHIVE_SKIP_BUNDLED_NODE === "1") {
   console.log("[stage] SUPERHIVE_SKIP_BUNDLED_NODE=1: bundled Node skipped");
 } else {
+  // 交叉打包（比如在 Linux 上打 Windows 包）时，自带的 Node 要按目标平台下，不能按构建机：
+  // SUPERHIVE_TARGET_PLATFORM=win32 SUPERHIVE_TARGET_ARCH=x64 node scripts/stage.mjs
   await ensureNodeRuntime({
+    platform: process.env.SUPERHIVE_TARGET_PLATFORM || process.platform,
+    arch: process.env.SUPERHIVE_TARGET_ARCH || process.arch,
     cacheDir: path.join(desktopDir, ".cache/node"),
     destDir: path.join(desktopDir, ".stage/node"),
   });
