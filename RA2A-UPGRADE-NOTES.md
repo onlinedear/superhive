@@ -248,3 +248,7 @@ import `Ra2aMemberBadge`，在 member-badges 容器里加 `<Ra2aMemberBadge part
 4. web（第 3、8 条）。
 5. `pnpm typecheck` + 各包 vitest。
 6. 服务器侧配置按 B 节核对。
+
+### F. 补充（合并上游 0.9.8 时发现）
+
+- `apps/server/src/telemetry-core.ts:52` `TELEMETRY_DOCS_URL` 改为 `https://rooter.park.mcd.ai/docs/reference/telemetry/`。`telemetry-core.test.ts` 要求它与 web 端 `DOCS_BASE_URL` 指向同一文档页，所以必须随第九节第 7 条一起改（此前第九节 D 说「没有改」，以此处为准）。`TELEMETRY_HOSTNAME`（上报域名 `superhive.dev`）不动。

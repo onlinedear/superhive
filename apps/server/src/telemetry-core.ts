@@ -49,7 +49,7 @@ export const TELEMETRY_HOSTNAME = "superhive.dev";
 /** 本地队列最多留多少条，超出丢最旧的；每天一次把它们放进一个请求发完（Umami 的 /api/batch 一次最多收 500 条） */
 export const QUEUE_LIMIT = 200;
 /** 「使用统计」文档 */
-export const TELEMETRY_DOCS_URL = "https://superhive.dev/reference/telemetry/";
+export const TELEMETRY_DOCS_URL = "https://rooter.park.mcd.ai/docs/reference/telemetry/";
 
 /* ---------- 白名单 ---------- */
 
