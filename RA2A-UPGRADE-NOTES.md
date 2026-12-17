@@ -195,3 +195,56 @@ import `Ra2aMemberBadge`，在 member-badges 容器里加 `<Ra2aMemberBadge part
 4. web（第 1、2、10–21 条）。
 5. 文档（第 3–5 条，直接复制到仓库根）。
 6. `pnpm typecheck` + `pnpm --filter superhive test` + `apps/web vitest`。
+
+---
+
+## 九、内网化与桌面端更新源改动（`83f18b3b` → `11954936`，升级重放时接在第八节之后）
+
+> 前两部分（1–21 条与第八节）只记录到 `83f18b3b`。之后又有 5 个提交，本节补齐。更新于 2026-12-17。
+
+### A. 仓库内改动（按 diff 重放）
+
+1. `packages/superhive/src/ra2a-connector.ts`（`3b3a967f`、`4977856b`）：状态目录从 `/tmp` 迁到 `/var/lib/ra2a-connector/<peer>`；加入房间时带 persona（默认「RA2A 对端 · 跨域任务投递」）。
+2. `RA2A-DEPLOY-RUNBOOK.md`（`7f925a52`）：补状态目录持久化说明（StateDirectory + `--state-dir`）。
+3. `apps/web/src/room-sidebar.tsx` + `room-sidebar.test.tsx`（`cfdd17a2`）：`DESKTOP_DOWNLOAD_URL` 改为 `https://rooter.park.mcd.ai/download/`；「帮助与文档」`href` 写死为 `https://rooter.park.mcd.ai/docs`；删除 GitHub 菜单项（连带去掉 `docsHref`、`SUPERHIVE_REPOSITORY` 的 import）。
+4. `apps/desktop/src/update-check.ts`（`11954936`，重写约 360 行）：检查更新改请求内网 `https://rooter.park.mcd.ai/api/latest`；常量 `UPDATE_ORIGIN`、`DOWNLOAD_PATH`、`LATEST_RELEASE_API`、`RELEASES_PAGE` 集中在文件顶部；`isAllowedReleaseUrl` 与 `DOWNLOAD_DIR` 只放行 `https://rooter.park.mcd.ai/download/`；删除 GitHub 限流回退（`fetchFromWebsite`、`parseAssetListing`）；`UPDATE_CACHE_VERSION` 升到 3；size<=0 或 sha256 不合法的包视为不存在。
+5. `apps/desktop/src/main.ts`、`texts.ts`、`texts.test.ts`、`preload.ts`、`ipc-contract.ts`：`RELEASES_URL` 改 `RELEASES_PAGE`；文档菜单指向内网 `/docs/`（英文 `/docs/en/`）；**删除「反馈问题」菜单和 `ISSUES_URL`**；对话框文案由 GitHub 改为「更新服务器」，按钮改为「打开下载页」。
+6. `apps/desktop/src/mac-update.ts`、`win-update.ts`、`update-download.ts` 及其测试（`update-check.test.ts`、`update-install.test.ts`、`update-network.test.ts`、`mac-update.test.ts`、`win-update.test.ts`）：只改了注释或测试里的 URL，并重写了 `update-check.test.ts`。
+7. `packages/protocol/src/docs-links.ts`（+`docs-links.test.ts`）、`packages/superhive/src/docs-url.ts`、`apps/docs/scripts/docs-links.test.mjs`：`DOCS_BASE_URL` 从 `https://superhive.dev/` 改为 `https://rooter.park.mcd.ai/docs/`，英文路径为 `/docs/en/`。CLI 的 `docs-url.ts` 必须同步，测试会核对两边一致。
+8. `apps/web/src/desktop-update.tsx`（注释）、`share-address.test.tsx`（测试 URL）。
+
+### B. 不在 git 里的服务器改动（升级上游不会覆盖，但迁移服务器时要重做）
+
+主机 `stevenlv-ubuntu-hltj`（内网 `10.126.29.120`），站点 `rooter.park.mcd.ai`。
+
+1. `/etc/nginx/sites-enabled/rooter.park.mcd.ai.conf`：
+   - `location = /download { return 301 /download/; }`
+   - `location /download/ { alias /var/www/superhive-downloads/; index index.html; }`
+   - `location = /api/latest { alias /var/www/superhive-downloads/latest.json; default_type application/json; }`
+   - `location = /docs { return 301 /docs/; }`
+   - `location /docs/ { alias /var/www/superhive-docs/; index index.html; error_page 404 /docs/404.html; }`
+   - 备份：`/root/nginx-backups/rooter.park.mcd.ai.conf.bak.*`
+2. `/var/www/superhive-downloads/`：`index.html`（下载落地页）、`latest.json`（版本接口，新格式含 `mac.zipUrl`、`win.releasesUrl`、`win.nupkgUrl`）。备份：`/root/latest.json.bak-*`、`/root/index.html.bak-*`。
+3. `/var/www/superhive-docs/`：文档站构建产物。构建命令：`DOCS_SITE_URL=https://rooter.park.mcd.ai DOCS_BASE_PATH=/docs/ pnpm --filter @superhive/docs build:deploy`。`DOCS_BASE_PATH` 必须以 `/` 结尾。
+4. 部署使用的源码目录：`/usr/lib/node_modules/superhive`（含多个 `dist.bak.*` 备份）。
+
+### C. 升级上游时的冲突风险点
+
+- `apps/desktop/src/update-check.ts` 重写幅度大，上游改这个文件时不要直接合并，按第 4 条重新套用。
+- `docs-links.ts` 与 `docs-url.ts` 两处 URL 必须一起改。
+- `room-sidebar.tsx` 的两个硬编码内网地址，上游改菜单结构时容易冲掉。
+
+### D. 当前已知缺口
+
+- dmg、exe、mac 更新 zip、`RELEASES`、nupkg 都还没构建，`latest.json` 的 size 和 sha256 是占位值。
+- 遥测相关的 `superhive.dev`（`telemetry-core.ts`、`TELEMETRY_DOCS_URL`）没有改。
+- `apps/desktop` 的 `mac-update.test.ts`「新版本挪不进去时把旧的挪回来」在 root 下会失败，与改动无关。
+
+### E. 重放顺序（接在第八节之后）
+
+1. protocol（第 7 条）→ build protocol。
+2. superhive 包（第 1、7 条）。
+3. desktop（第 4–6 条）。
+4. web（第 3、8 条）。
+5. `pnpm typecheck` + 各包 vitest。
+6. 服务器侧配置按 B 节核对。
