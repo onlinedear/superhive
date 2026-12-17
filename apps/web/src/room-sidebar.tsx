@@ -17,6 +17,7 @@ import { avatarHueStyle } from "./avatar";
 import {
   useEffect,
   useId,
+  useMemo,
   useRef,
   type FocusEvent,
   type HTMLAttributes,
@@ -46,7 +47,7 @@ import {
   type RemoteServerListProps,
   type RemoteServersState,
 } from "./remote-servers-list";
-import type { SidebarListEntry } from "./sidebar-remote-rooms";
+import { remoteNameClashes, type SidebarListEntry } from "./sidebar-remote-rooms";
 import type { RemoteGuestRoom } from "./remote-servers-model";
 import { FeishuLogo } from "./feishu-logo";
 import { Chevron } from "./select";
@@ -237,6 +238,8 @@ export function RoomSidebar({
       }
     },
   };
+  /** 和别的房间撞名的别人的房间：↗ 图标后写短服务器名 */
+  const remoteClashes = useMemo(() => remoteNameClashes(sidebarRooms), [sidebarRooms]);
   const renderEntry = (entry: SidebarListEntry<RoomSummary>, index: number, pinned: boolean) =>
     entry.kind === "remote" ? (
       <RemoteRoomRow
@@ -250,6 +253,8 @@ export function RoomSidebar({
           // 窄窗口里左侧栏是抽屉：放到右边以后收起来，露出那个房间
           closeMobilePanel(false);
         }}
+        showServer={remoteClashes.has(entry.id)}
+        canManage={remoteAgentsManageable}
         onMenu={openRemoteRoomMenu}
       />
     ) : entry.kind === "room" ? (
