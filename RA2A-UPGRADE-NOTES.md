@@ -266,3 +266,15 @@ import `Ra2aMemberBadge`，在 member-badges 容器里加 `<Ra2aMemberBadge part
 - 线上版本 0.9.8，代码对应 `ra2a-integration` 分支（升级合并提交 `97438fbd` 及之后的反馈入口修改）。
 - 升级前备份：`/root/superhive-0.9.7-backup-1797479536`（dist、web、skills、package.json、`hive.sqlite`、RA2A 数据库、systemd 配置）；切换脚本 `/root/switch-098.sh`，日志 `/root/switch-098.log`，/health 不对会自动回滚。
 - 仍未做：安装包构建（dmg、mac zip、exe、`RELEASES`、nupkg），`latest.json` 版本仍为 0.9.7 且 size、sha256 为占位值；下载页按钮因此显示「即将提供」。
+
+### I. Windows 安装包在 Linux 上交叉构建（2026-12-17）
+
+- 代码：`apps/desktop/scripts/stage.mjs` 读 `SUPERHIVE_TARGET_PLATFORM` / `SUPERHIVE_TARGET_ARCH`，自带 Node 按目标平台下载；`scripts/node-runtime.mjs` 的 `defaultExtract` 在 Linux/非 macOS 上解 `.zip` 改用 `unzip`（GNU tar 解不了 zip）。升级上游时这两处要重新套用。
+- 构建脚本（服务器 `/root/build-win.sh`，日志 `/root/build-win.log`）：
+  1. `export npm_config_userconfig=/root/work/superhive/.npmrc`（否则 `@ra2a/adapter-sdk` 去公网 npm 报 404）
+  2. `export NODE_OPTIONS=--dns-result-order=ipv4first`（服务器 IPv6 不通，下 Node 会超时）
+  3. `export SUPERHIVE_TARGET_PLATFORM=win32 SUPERHIVE_TARGET_ARCH=x64`
+  4. `node scripts/stage.mjs --rebuild` → `node scripts/forge.mjs make --platform=win32 --arch=x64`（不要用 `pnpm make -- --platform`，参数传不到）
+- 系统依赖（服务器已装）：`wine64`、`wine32:i386`、`mono-complete`（Squirrel 打包要用），共约 1.6GB。
+- 产物已上传 `/var/www/superhive-downloads/`：`SuperHive-0.9.8-win-x64-Setup.exe`、`SuperHive-0.9.8-full.nupkg`、`RELEASES`，`latest.json` 已写入版本 0.9.8 和 win 的 size/sha256（mac 仍是占位）。
+- **未验证**：没有在真实 Windows 上安装、启动、检查更新过。
